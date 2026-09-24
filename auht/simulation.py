@@ -45,7 +45,11 @@ class Result:
     snr_tree: float
 
 
-def run(samplesize: int = 3000, gamma: float = 2.0, seed: int = 0) -> Result:
+def run(
+    samplesize: int = 3000, gamma: float = 2.0, seed: int = 0, diagnostics: bool = True
+) -> Result:
+    """Run the simulation.  ``diagnostics=False`` skips the plot-only curves
+    (oracle error, cross-validation) and the dense n-by-n transform."""
     rng = np.random.default_rng(seed)
     x = make_grid(samplesize)
     knots = np.sort(rng.random(17))
@@ -54,22 +58,15 @@ def run(samplesize: int = 3000, gamma: float = 2.0, seed: int = 0) -> Result:
     mu = mu - 2 * np.floor(mu / 2)
     y = mu + rng.standard_normal(samplesize)
 
-    coefficients, splits, parents = fauht1d(x, y, gamma)
-    transform = fauht1d_from_refinement(x, np.eye(samplesize), splits)
-    scales = np.sqrt(np.diag(transform @ transform.T))
+    coefficients, splits, parents, scales = fauht1d(x, y, gamma, return_scales=True)
     scales[scales < np.finfo(float).eps] = 1.0
     normalized = coefficients / scales
-    signal_coefficients = fauht1d_from_refinement(x, mu, splits) / scales
     normalized_thresholded, _ = min_gcv_soft(normalized)
     thresholded = iauht1d(x, normalized_thresholded * scales, splits)
 
     sizes = np.arange(1, samplesize)
     _, subtrees = max_mass_subtree(normalized**2, parents, samplesize - 1)
-    _, oracle_subtrees = max_mass_subtree(signal_coefficients**2, parents, samplesize - 1)
     prediction_error = sample_prediction_error(subtrees, normalized, normalized)
-    oracle_prediction_error = sample_prediction_error(
-        oracle_subtrees, normalized, signal_coefficients
-    )
     mirror = mirror_correction(x, gamma, sizes, rng)
     sse = prediction_error * samplesize
     cpk = sse / samplesize + 2 * sizes / samplesize - 1
@@ -78,13 +75,26 @@ def run(samplesize: int = 3000, gamma: float = 2.0, seed: int = 0) -> Result:
     cpnu = sse / samplesize + 2 * nu / samplesize - 1
     istar = int(np.argmin(prediction_error))
     i_cp = int(np.argmin(cpnu))
-    cv_hhalf = cv_sparse_selection(
-        y, transform / scales[:, None], subtrees, max(1, samplesize // 2)
-    )
-    cv_hhalf = cv_hhalf - cv_hhalf[istar] + prediction_error[istar]
     selected_coefficients = np.zeros_like(coefficients)
     selected_coefficients[subtrees[i_cp]] = coefficients[subtrees[i_cp]]
     tree = iauht1d(x, selected_coefficients, splits)
+
+    if diagnostics:
+        transform = fauht1d_from_refinement(x, np.eye(samplesize), splits)
+        signal_coefficients = fauht1d_from_refinement(x, mu, splits) / scales
+        _, oracle_subtrees = max_mass_subtree(
+            signal_coefficients**2, parents, samplesize - 1
+        )
+        oracle_prediction_error = sample_prediction_error(
+            oracle_subtrees, normalized, signal_coefficients
+        )
+        cv_hhalf = cv_sparse_selection(
+            y, transform / scales[:, None], subtrees, max(1, samplesize // 2)
+        )
+        cv_hhalf = cv_hhalf - cv_hhalf[istar] + prediction_error[istar]
+    else:
+        oracle_prediction_error = np.full(sizes.shape, np.nan)
+        cv_hhalf = np.full(sizes.shape, np.nan)
 
     return Result(
         x=x, mu=mu, y=y, thresholded=thresholded, tree=tree, sizes=sizes,

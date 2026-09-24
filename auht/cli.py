@@ -21,7 +21,7 @@ def main() -> None:
         flush=True,
     )
     start_time = time.perf_counter()
-    result = run(args.samplesize, args.gamma, args.seed)
+    result = run(args.samplesize, args.gamma, args.seed, diagnostics=not args.no_plot)
     elapsed_seconds = time.perf_counter() - start_time
     print(
         f"SNR input: {result.snr_input:.3f}; "
