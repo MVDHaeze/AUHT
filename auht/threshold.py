@@ -14,7 +14,9 @@ def gcv_soft(values: np.ndarray, threshold: float) -> float:
     nonzero = np.count_nonzero(np.abs(values) > threshold)
     if nonzero == values.size:
         return 0.0
-    return values.size * (np.linalg.norm(shrunk - values) / (values.size - nonzero)) ** 2
+    return (
+        values.size * (np.linalg.norm(shrunk - values) / (values.size - nonzero)) ** 2
+    )
 
 
 def min_gcv_soft(

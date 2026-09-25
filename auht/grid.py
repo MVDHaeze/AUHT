@@ -6,7 +6,7 @@ import numpy as np
 
 
 def make_grid(n: int) -> np.ndarray:
-    """Return the regular grid used by MATLAB ``makegrid(n, 0)``."""
+    """Generate a one-dimensional grid of ``n`` points in [0, 1]."""
     if n < 2:
         return np.zeros(n, dtype=float)
     return np.linspace(0.0, 1.0, n)

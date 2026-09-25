@@ -46,14 +46,18 @@ class Result:
 
 
 def run(
-    samplesize: int = 3000, gamma: float = 2.0, seed: int = 0, diagnostics: bool = True
+    samplesize: int = 3000,
+    gamma: float = 2.0,
+    seed: int = 0,
+    diagnostics: bool = True,
+    knotsize: int = 17,
 ) -> Result:
     """Run the simulation.  ``diagnostics=False`` skips the plot-only curves
     (oracle error, cross-validation) and the dense n-by-n transform."""
     rng = np.random.default_rng(seed)
     x = make_grid(samplesize)
-    knots = np.sort(rng.random(17))
-    values = np.arange(1, 18, dtype=float)
+    knots = np.sort(rng.random(knotsize))
+    values = np.arange(1, knotsize + 1, dtype=float)
     mu = staircase(x, knots, values)
     mu = mu - 2 * np.floor(mu / 2)
     y = mu + rng.standard_normal(samplesize)
@@ -97,12 +101,27 @@ def run(
         cv_hhalf = np.full(sizes.shape, np.nan)
 
     return Result(
-        x=x, mu=mu, y=y, thresholded=thresholded, tree=tree, sizes=sizes,
-        prediction_error=prediction_error, oracle_prediction_error=oracle_prediction_error,
-        mirror_prediction_error=cpnu, cpk=cpk, nu=nu, gcvnu=gcvnu, cpnu=cpnu,
-        cv_hhalf=cv_hhalf, istar=istar, i_cp=i_cp, parents=parents,
-        selected_subtree=subtrees[i_cp], snr_input=snr_db(mu, y - mu),
-        snr_thresholded=snr_db(mu, thresholded - mu), snr_tree=snr_db(mu, tree - mu),
+        x=x,
+        mu=mu,
+        y=y,
+        thresholded=thresholded,
+        tree=tree,
+        sizes=sizes,
+        prediction_error=prediction_error,
+        oracle_prediction_error=oracle_prediction_error,
+        mirror_prediction_error=cpnu,
+        cpk=cpk,
+        nu=nu,
+        gcvnu=gcvnu,
+        cpnu=cpnu,
+        cv_hhalf=cv_hhalf,
+        istar=istar,
+        i_cp=i_cp,
+        parents=parents,
+        selected_subtree=subtrees[i_cp],
+        snr_input=snr_db(mu, y - mu),
+        snr_thresholded=snr_db(mu, thresholded - mu),
+        snr_tree=snr_db(mu, tree - mu),
     )
 
 
@@ -113,18 +132,24 @@ def _best_ticks(upper: float, maximum: int = 9) -> np.ndarray:
     exponent = np.floor(np.log10(spacing))
     first_digit = int(np.floor(spacing / 10**exponent))
     choices = [0.2, 0.5, 0.5, 0.5, 1.0, 1.0, 1.0, 1.0, 1.0]
-    spacing = choices[min(max(first_digit, 1), 9) - 1] * 10**np.ceil(np.log10(spacing))
+    spacing = choices[min(max(first_digit, 1), 9) - 1] * 10 ** np.ceil(
+        np.log10(spacing)
+    )
     return np.arange(0, upper + spacing, spacing)
 
 
 def plot_result(result: Result) -> None:
     figures = plt.subplots(2, 3, figsize=(17, 8))[1].ravel()
-    figures[0].plot(result.x, result.y, color="0.65", linewidth=0.8, label="observations")
+    figures[0].plot(
+        result.x, result.y, color="0.65", linewidth=0.8, label="observations"
+    )
     figures[0].plot(result.x, result.mu, "r", linewidth=2, label="truth")
     figures[0].set_title("Observations")
     figures[0].legend()
     figures[1].plot(result.x, result.mu, "r", linewidth=2, label="truth")
-    figures[1].plot(result.x, result.thresholded, "b", linewidth=1.5, label="soft threshold")
+    figures[1].plot(
+        result.x, result.thresholded, "b", linewidth=1.5, label="soft threshold"
+    )
     figures[1].set_title("Unstructured selection")
     figures[1].legend()
     figures[2].plot(result.x, result.mu, "r", linewidth=2, label="truth")
@@ -134,29 +159,73 @@ def plot_result(result: Result) -> None:
 
     ax = figures[3]
     o = max(1, len(result.sizes) // 50)
-    ax.plot(result.sizes[::o], result.oracle_prediction_error[::o], "o-", linewidth=2,
-            markersize=6, markerfacecolor="white", color="black")
+    ax.plot(
+        result.sizes[::o],
+        result.oracle_prediction_error[::o],
+        "o-",
+        linewidth=2,
+        markersize=6,
+        markerfacecolor="white",
+        color="black",
+    )
     ax.plot(result.sizes, result.prediction_error, color="red", linewidth=2)
-    ax.plot(result.sizes, result.cpk + 2 * (result.nu - result.sizes), color="forestgreen", linewidth=2)
+    ax.plot(
+        result.sizes,
+        result.cpk + 2 * (result.nu - result.sizes),
+        color="forestgreen",
+        linewidth=2,
+    )
     ax.plot(result.sizes, result.gcvnu - 1.0, color="magenta", linewidth=2)
     ax.plot(result.sizes, result.cpk, color="black", linewidth=2)
     ax.plot(result.sizes, result.cv_hhalf, color="blue", linewidth=2)
     axis = np.asarray(ax.axis(), dtype=float)
-    axis[3] = max(2 * np.max(result.prediction_error[result.istar:]), 2 * np.max(result.cpnu[result.i_cp:]))
+    axis[3] = max(
+        2 * np.max(result.prediction_error[result.istar :]),
+        2 * np.max(result.cpnu[result.i_cp :]),
+    )
     axis[2] = min(0.0, np.min(result.cpk), np.min(result.cv_hhalf))
     ax.axis(axis * np.array([1.0, 1.07, 1.0, 1.0]))
     ax.set_xticks(_best_ticks(result.sizes[-1]))
     ax.set_xlabel(r"model size $\kappa$")
     ax.set_ylabel("criterion value")
     ax.grid(alpha=0.2)
-    ax.legend([r"$\mathrm{PE}(\widehat{\mathbf{v}}_{\mathrm{O}_\kappa})$", r"$\mathrm{PE}(\widehat{\mathbf{v}}_\kappa)$",
-               r"$\Lambda(\widehat{\mathbf{v}}_\kappa)$", r"$\mathrm{GCV}(\widehat{\mathbf{v}}_\kappa)$",
-               r"Naive $C_p$", "CV"])
+    ax.legend(
+        [
+            r"$\mathrm{PE}(\widehat{\mathbf{v}}_{\mathrm{O}_\kappa})$",
+            r"$\mathrm{PE}(\widehat{\mathbf{v}}_\kappa)$",
+            r"$\Lambda(\widehat{\mathbf{v}}_\kappa)$",
+            r"$\mathrm{GCV}(\widehat{\mathbf{v}}_\kappa)$",
+            r"Naive $C_p$",
+            "CV",
+        ]
+    )
 
-    show_as_grey_level_tree(result.parents, ax=figures[4], one_color=(0.75, 0.75, 0.75), max_levels=9)
-    show_as_grey_level_tree(result.parents, result.selected_subtree, ax=figures[4], one_color=(0.15, 0.15, 0.15), max_levels=9)
-    figures[4].set_title("Selected AUHT subtree")
-    figures[5].axis("off")
+    show_as_grey_level_tree(
+        result.parents,
+        ax=figures[4],
+        one_color=(0.75, 0.75, 0.75),
+        max_levels=9,
+    )
+    show_as_grey_level_tree(
+        result.parents,
+        result.selected_subtree,
+        ax=figures[4],
+        one_color=(0.15, 0.15, 0.15),
+        max_levels=9,
+        label_nodes=True,
+    )
+    figures[4].set_title("Complete AUHT subtree")
+
+    show_as_grey_level_tree(
+        result.parents,
+        result.selected_subtree,
+        ax=figures[5],
+        one_color=(0.15, 0.15, 0.15),
+        max_levels=9,
+        label_nodes=True,
+    )
+    figures[5].set_title("Selected AUHT subtree")
+
     for axis in figures:
         axis.grid(alpha=0.2)
     plt.tight_layout()

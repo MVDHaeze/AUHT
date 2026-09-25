@@ -117,7 +117,9 @@ def fauht1d_from_refinement(
     return coefficients[:, 0] if was_vector else coefficients
 
 
-def iauht1d(x: np.ndarray, coefficients: np.ndarray, split_positions: np.ndarray) -> np.ndarray:
+def iauht1d(
+    x: np.ndarray, coefficients: np.ndarray, split_positions: np.ndarray
+) -> np.ndarray:
     """Reconstruct a signal from adaptive unbalanced Haar coefficients."""
     x = np.asarray(x, dtype=float).reshape(-1)
     coeff_rows, was_vector = _as_rows(coefficients)

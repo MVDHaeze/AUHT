@@ -34,7 +34,9 @@ def _tree_layout(parents: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
             positions[node] = next_position
             next_position += 1.0
         else:
-            positions[node] = float(np.mean([assign(child) for child in children[node]]))
+            positions[node] = float(
+                np.mean([assign(child) for child in children[node]])
+            )
         return positions[node]
 
     for root in roots:
@@ -57,12 +59,15 @@ def show_as_grey_level_tree(
     edge_width: float = 1.5,
     no_edges: bool = False,
     max_levels: int | None = None,
+    label_nodes: bool = False,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Draw a binary/tree hierarchy using grey-level node colors."""
     if ax is None:
         ax = plt.gca()
     parents = np.asarray(parents, dtype=int).reshape(-1)
-    nodes = np.arange(len(parents)) if subtree is None else np.asarray(subtree, dtype=int)
+    nodes = (
+        np.arange(len(parents)) if subtree is None else np.asarray(subtree, dtype=int)
+    )
     positions, levels = _tree_layout(parents)
     visible = np.ones(len(parents), dtype=bool)
     if max_levels is not None:
@@ -73,12 +78,16 @@ def show_as_grey_level_tree(
         if isinstance(value, str):
             named = {"k": "black", "w": "white", "r": "red", "g": "green", "b": "blue"}
             value = named.get(value.lower(), value)
-        rgb = np.asarray(value if not isinstance(value, str) else plt.matplotlib.colors.to_rgb(value))
+        rgb = np.asarray(
+            value if not isinstance(value, str) else plt.matplotlib.colors.to_rgb(value)
+        )
         return tuple(rgb.tolist())
 
     node_color = color(full_color)
     if one_color is not False:
-        node_colors = [color(one_color if one_color is not True else full_color)] * len(nodes)
+        node_colors = [color(one_color if one_color is not True else full_color)] * len(
+            nodes
+        )
     else:
         values = levels[nodes].astype(float)
         normalized = (values - values.min()) / max(values.max() - values.min(), 1.0)
@@ -89,7 +98,9 @@ def show_as_grey_level_tree(
         for node in nodes:
             parent = parents[node]
             if parent in selected:
-                edge_value = max(min_edge_color, 0.5 if node_color == (0.0, 0.0, 0.0) else 0.0)
+                edge_value = max(
+                    min_edge_color, 0.5 if node_color == (0.0, 0.0, 0.0) else 0.0
+                )
                 ax.plot(
                     [positions[parent], positions[node]],
                     [np.log1p(levels[parent]), np.log1p(levels[node])],
@@ -106,6 +117,19 @@ def show_as_grey_level_tree(
         linewidths=0.7,
         zorder=2,
     )
+    if label_nodes:
+        labels = np.arange(1, len(nodes) + 1) if subtree is not None else nodes
+        for label, x, y in zip(labels, positions[nodes], np.log1p(levels[nodes])):
+            ax.annotate(
+                str(label),
+                (x, y),
+                xytext=(3, 3),
+                textcoords="offset points",
+                fontsize=8,
+                ha="left",
+                va="bottom",
+                zorder=3,
+            )
     ax.set_yticks(np.log1p(np.arange((max(levels[nodes]) if len(nodes) else 0) + 1)))
     ax.set_yticklabels(np.arange((max(levels[nodes]) if len(nodes) else 0) + 1))
     ax.set_xlabel("node position")
