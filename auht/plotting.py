@@ -3,9 +3,18 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import TYPE_CHECKING
 
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.widgets import Button
+
+from .transform import fauht1d_from_refinement, iauht1d
+
+if TYPE_CHECKING:
+    from .simulation import Result
+
+_INTERACTIVE_BUTTONS: list[tuple[Button, Button]] = []
 
 
 def _tree_layout(parents: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -138,3 +147,232 @@ def show_as_grey_level_tree(
 
 
 showasgreyleveltree = show_as_grey_level_tree
+
+
+def _best_ticks(upper: float, maximum: int = 9) -> np.ndarray:
+    if upper <= 0:
+        return np.array([0.0])
+    spacing = (upper / maximum) * 0.99
+    exponent = np.floor(np.log10(spacing))
+    first_digit = int(np.floor(spacing / 10**exponent))
+    choices = [0.2, 0.5, 0.5, 0.5, 1.0, 1.0, 1.0, 1.0, 1.0]
+    spacing = choices[min(max(first_digit, 1), 9) - 1] * 10 ** np.ceil(
+        np.log10(spacing)
+    )
+    return np.arange(0, upper + spacing, spacing)
+
+
+def plot_result(result: Result) -> None:
+    figures = plt.subplots(2, 3, figsize=(17, 8))[1].ravel()
+    figures[0].plot(
+        result.x, result.y, color="0.65", linewidth=0.8, label="observations"
+    )
+    figures[0].plot(result.x, result.mu, "r", linewidth=2, label="truth")
+    figures[0].set_title("Observations")
+    figures[0].legend()
+    figures[1].plot(result.x, result.mu, "r", linewidth=2, label="truth")
+    figures[1].plot(
+        result.x, result.thresholded, "b", linewidth=1.5, label="soft threshold"
+    )
+    figures[1].set_title("Unstructured selection")
+    figures[1].legend()
+    figures[2].plot(result.x, result.mu, "r", linewidth=2, label="truth")
+    figures[2].plot(result.x, result.tree, "m", linewidth=1.5, label="tree selection")
+    figures[2].set_title("Tree structured selection")
+    figures[2].legend()
+
+    ax = figures[3]
+    o = max(1, len(result.sizes) // 50)
+    ax.plot(
+        result.sizes[::o],
+        result.oracle_prediction_error[::o],
+        "o-",
+        linewidth=2,
+        markersize=6,
+        markerfacecolor="white",
+        color="black",
+    )
+    ax.plot(result.sizes, result.prediction_error, color="red", linewidth=2)
+    ax.plot(
+        result.sizes,
+        result.cpk + 2 * (result.nu - result.sizes),
+        color="forestgreen",
+        linewidth=2,
+    )
+    ax.plot(result.sizes, result.gcvnu - 1.0, color="magenta", linewidth=2)
+    ax.plot(result.sizes, result.cpk, color="black", linewidth=2)
+    ax.plot(result.sizes, result.cv_hhalf, color="blue", linewidth=2)
+    axis = np.asarray(ax.axis(), dtype=float)
+    axis[3] = max(
+        2 * np.max(result.prediction_error[result.istar :]),
+        2 * np.max(result.cpnu[result.i_cp :]),
+    )
+    axis[2] = min(0.0, np.min(result.cpk), np.min(result.cv_hhalf))
+    ax.axis(axis * np.array([1.0, 1.07, 1.0, 1.0]))
+    ax.set_xticks(_best_ticks(result.sizes[-1]))
+    ax.set_xlabel(r"model size $\kappa$")
+    ax.set_ylabel("criterion value")
+    ax.grid(alpha=0.2)
+    ax.legend(
+        [
+            r"$\mathrm{PE}(\widehat{\mathbf{v}}_{\mathrm{O}_\kappa})$",
+            r"$\mathrm{PE}(\widehat{\mathbf{v}}_\kappa)$",
+            r"$\Lambda(\widehat{\mathbf{v}}_\kappa)$",
+            r"$\mathrm{GCV}(\widehat{\mathbf{v}}_\kappa)$",
+            r"Naive $C_p$",
+            "CV",
+        ]
+    )
+
+    show_as_grey_level_tree(
+        result.parents,
+        ax=figures[4],
+        one_color=(0.75, 0.75, 0.75),
+        max_levels=9,
+    )
+    show_as_grey_level_tree(
+        result.parents,
+        result.selected_subtree,
+        ax=figures[4],
+        one_color=(0.15, 0.15, 0.15),
+        max_levels=9,
+        label_nodes=True,
+    )
+    figures[4].set_title("Complete AUHT subtree")
+
+    show_as_grey_level_tree(
+        result.parents,
+        result.selected_subtree,
+        ax=figures[5],
+        one_color=(0.15, 0.15, 0.15),
+        max_levels=9,
+        label_nodes=True,
+    )
+    figures[5].set_title("Selected AUHT subtree")
+
+    for axis in figures:
+        axis.grid(alpha=0.2)
+    plt.tight_layout()
+
+    # Interactive partial IAUHT reconstruction.
+    iteration_count = len(result.inverse_coefficients) - 1
+    current_iteration = 0
+
+    initial_coefficients = result.inverse_coefficients.copy()
+    initial_coefficients[1:] = 0.0
+    initial_reconstruction = iauht1d(result.x, initial_coefficients, result.splits)
+
+    interactive_fig, interactive_ax = plt.subplots(figsize=(10, 4), num=2)
+    interactive_fig.subplots_adjust(bottom=0.22)
+    interactive_ax.plot(
+        result.x, result.y, color="0.75", linewidth=0.7, label="observations"
+    )
+    interactive_ax.plot(result.x, result.mu, "r", linewidth=2, label="truth")
+    (reconstruction_line,) = interactive_ax.plot(
+        result.x,
+        initial_reconstruction,
+        "b",
+        linewidth=1.5,
+        label="IAUHT reconstruction",
+    )
+    title = interactive_ax.set_title(
+        f"IAUHT iteration: {current_iteration} / {iteration_count}"
+    )
+    interactive_ax.legend()
+    interactive_ax.grid(alpha=0.2)
+
+    minus_ax = interactive_fig.add_axes([0.35, 0.07, 0.12, 0.08])
+    plus_ax = interactive_fig.add_axes([0.53, 0.07, 0.12, 0.08])
+    minus_button = Button(minus_ax, "−")
+    plus_button = Button(plus_ax, "+")
+
+    def update_reconstruction(iteration: int) -> None:
+        nonlocal current_iteration
+        current_iteration = max(0, min(iteration, iteration_count))
+        coefficients = result.inverse_coefficients.copy()
+        coefficients[current_iteration + 1 :] = 0.0
+        reconstruction_line.set_ydata(iauht1d(result.x, coefficients, result.splits))
+        title.set_text(f"IAUHT iteration: {current_iteration} / {iteration_count}")
+        interactive_ax.relim()
+        interactive_ax.autoscale_view()
+        interactive_fig.canvas.draw_idle()
+
+    minus_button.on_clicked(lambda _event: update_reconstruction(current_iteration - 1))
+    plus_button.on_clicked(lambda _event: update_reconstruction(current_iteration + 1))
+    _INTERACTIVE_BUTTONS.append((minus_button, plus_button))
+
+    # Interactive view of the selected subtree and its tree reconstruction.
+    tree_coefficients = fauht1d_from_refinement(result.x, result.y, result.splits)
+    selected_nodes = np.sort(np.asarray(result.selected_subtree, dtype=int))
+    selected_splits = selected_nodes[selected_nodes > 0]
+    selected_count = 0
+
+    interactive_tree_fig, (tree_ax, signal_ax) = plt.subplots(
+        1, 2, figsize=(14, 5), num=3
+    )
+    interactive_tree_fig.suptitle("Figure 3: Selected AUHT subtree and reconstruction")
+    interactive_tree_fig.subplots_adjust(bottom=0.22)
+
+    signal_ax.plot(result.x, result.mu, "r", linewidth=2, label="truth")
+    signal_ax.plot(
+        result.x,
+        result.tree,
+        color="0.45",
+        linewidth=1.5,
+        label="full tree selection",
+    )
+    (partial_tree_line,) = signal_ax.plot(
+        result.x,
+        np.full_like(result.x, tree_coefficients[0]),
+        "b",
+        linewidth=1.5,
+        label="selected values",
+    )
+    signal_ax.legend()
+    signal_ax.grid(alpha=0.2)
+
+    def update_tree_selection(count: int) -> None:
+        nonlocal selected_count
+        selected_count = max(0, min(count, len(selected_splits)))
+
+        active_nodes = np.concatenate(
+            (selected_nodes[selected_nodes == 0], selected_splits[:selected_count])
+        )
+        partial_coefficients = np.zeros_like(tree_coefficients)
+        partial_coefficients[active_nodes] = tree_coefficients[active_nodes]
+        partial_tree_line.set_ydata(
+            iauht1d(result.x, partial_coefficients, result.splits)
+        )
+        signal_ax.set_title(
+            f"Tree selection: {selected_count} / {len(selected_splits)} split values"
+        )
+
+        tree_ax.clear()
+        show_as_grey_level_tree(
+            result.parents,
+            result.selected_subtree,
+            ax=tree_ax,
+            one_color=(0.65, 0.65, 0.65),
+            max_levels=9,
+        )
+        show_as_grey_level_tree(
+            result.parents,
+            active_nodes,
+            ax=tree_ax,
+            one_color=(0.15, 0.15, 0.15),
+            max_levels=9,
+        )
+        tree_ax.set_title("Selected AUHT subtree")
+        interactive_tree_fig.canvas.draw_idle()
+
+    minus_ax = interactive_tree_fig.add_axes([0.36, 0.07, 0.1, 0.08])
+    plus_ax = interactive_tree_fig.add_axes([0.54, 0.07, 0.1, 0.08])
+    minus_button = Button(minus_ax, "−")
+    plus_button = Button(plus_ax, "+")
+
+    minus_button.on_clicked(lambda _event: update_tree_selection(selected_count - 1))
+    plus_button.on_clicked(lambda _event: update_tree_selection(selected_count + 1))
+    _INTERACTIVE_BUTTONS.append((minus_button, plus_button))
+    update_tree_selection(selected_count)
+
+    plt.show()

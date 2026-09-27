@@ -5,7 +5,8 @@ from __future__ import annotations
 import argparse
 import time
 
-from .simulation import plot_result, run
+from .plotting import plot_result
+from .simulation import run
 
 
 def main() -> None:

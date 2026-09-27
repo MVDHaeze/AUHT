@@ -135,7 +135,7 @@ def iauht1d(
     n = x.size
     moments = init_moments(x)
     moments[[0, -1]] *= 2.0
-    result = np.ones((n, coeff_rows.shape[1])) * coeff_rows[0]
+    result = np.ones((n, coeff_rows.shape[1])) * coeff_rows[0]  # coef[0] = gloal mean
     intervals = [0, n]
     for k in range(1, n):
         split = int(split_positions[k])

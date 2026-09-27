@@ -4,12 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-import matplotlib.pyplot as plt
 import numpy as np
 
 from .grid import make_grid, staircase
 from .metrics import snr_db
-from .plotting import show_as_grey_level_tree
 from .selection import (
     cv_sparse_selection,
     max_mass_subtree,
@@ -26,6 +24,8 @@ class Result:
     mu: np.ndarray
     y: np.ndarray
     thresholded: np.ndarray
+    inverse_coefficients: np.ndarray
+    splits: np.ndarray
     tree: np.ndarray
     sizes: np.ndarray
     prediction_error: np.ndarray
@@ -120,6 +120,8 @@ def run(
         mu=mu,
         y=y,
         thresholded=thresholded,
+        inverse_coefficients=normalized_thresholded * scales,
+        splits=splits,
         tree=tree,
         sizes=sizes,
         prediction_error=prediction_error,
@@ -138,110 +140,3 @@ def run(
         snr_thresholded=snr_db(mu, thresholded - mu),
         snr_tree=snr_db(mu, tree - mu),
     )
-
-
-def _best_ticks(upper: float, maximum: int = 9) -> np.ndarray:
-    if upper <= 0:
-        return np.array([0.0])
-    spacing = (upper / maximum) * 0.99
-    exponent = np.floor(np.log10(spacing))
-    first_digit = int(np.floor(spacing / 10**exponent))
-    choices = [0.2, 0.5, 0.5, 0.5, 1.0, 1.0, 1.0, 1.0, 1.0]
-    spacing = choices[min(max(first_digit, 1), 9) - 1] * 10 ** np.ceil(
-        np.log10(spacing)
-    )
-    return np.arange(0, upper + spacing, spacing)
-
-
-def plot_result(result: Result) -> None:
-    figures = plt.subplots(2, 3, figsize=(17, 8))[1].ravel()
-    figures[0].plot(
-        result.x, result.y, color="0.65", linewidth=0.8, label="observations"
-    )
-    figures[0].plot(result.x, result.mu, "r", linewidth=2, label="truth")
-    figures[0].set_title("Observations")
-    figures[0].legend()
-    figures[1].plot(result.x, result.mu, "r", linewidth=2, label="truth")
-    figures[1].plot(
-        result.x, result.thresholded, "b", linewidth=1.5, label="soft threshold"
-    )
-    figures[1].set_title("Unstructured selection")
-    figures[1].legend()
-    figures[2].plot(result.x, result.mu, "r", linewidth=2, label="truth")
-    figures[2].plot(result.x, result.tree, "m", linewidth=1.5, label="tree selection")
-    figures[2].set_title("Tree structured selection")
-    figures[2].legend()
-
-    ax = figures[3]
-    o = max(1, len(result.sizes) // 50)
-    ax.plot(
-        result.sizes[::o],
-        result.oracle_prediction_error[::o],
-        "o-",
-        linewidth=2,
-        markersize=6,
-        markerfacecolor="white",
-        color="black",
-    )
-    ax.plot(result.sizes, result.prediction_error, color="red", linewidth=2)
-    ax.plot(
-        result.sizes,
-        result.cpk + 2 * (result.nu - result.sizes),
-        color="forestgreen",
-        linewidth=2,
-    )
-    ax.plot(result.sizes, result.gcvnu - 1.0, color="magenta", linewidth=2)
-    ax.plot(result.sizes, result.cpk, color="black", linewidth=2)
-    ax.plot(result.sizes, result.cv_hhalf, color="blue", linewidth=2)
-    axis = np.asarray(ax.axis(), dtype=float)
-    axis[3] = max(
-        2 * np.max(result.prediction_error[result.istar :]),
-        2 * np.max(result.cpnu[result.i_cp :]),
-    )
-    axis[2] = min(0.0, np.min(result.cpk), np.min(result.cv_hhalf))
-    ax.axis(axis * np.array([1.0, 1.07, 1.0, 1.0]))
-    ax.set_xticks(_best_ticks(result.sizes[-1]))
-    ax.set_xlabel(r"model size $\kappa$")
-    ax.set_ylabel("criterion value")
-    ax.grid(alpha=0.2)
-    ax.legend(
-        [
-            r"$\mathrm{PE}(\widehat{\mathbf{v}}_{\mathrm{O}_\kappa})$",
-            r"$\mathrm{PE}(\widehat{\mathbf{v}}_\kappa)$",
-            r"$\Lambda(\widehat{\mathbf{v}}_\kappa)$",
-            r"$\mathrm{GCV}(\widehat{\mathbf{v}}_\kappa)$",
-            r"Naive $C_p$",
-            "CV",
-        ]
-    )
-
-    show_as_grey_level_tree(
-        result.parents,
-        ax=figures[4],
-        one_color=(0.75, 0.75, 0.75),
-        max_levels=9,
-    )
-    show_as_grey_level_tree(
-        result.parents,
-        result.selected_subtree,
-        ax=figures[4],
-        one_color=(0.15, 0.15, 0.15),
-        max_levels=9,
-        label_nodes=True,
-    )
-    figures[4].set_title("Complete AUHT subtree")
-
-    show_as_grey_level_tree(
-        result.parents,
-        result.selected_subtree,
-        ax=figures[5],
-        one_color=(0.15, 0.15, 0.15),
-        max_levels=9,
-        label_nodes=True,
-    )
-    figures[5].set_title("Selected AUHT subtree")
-
-    for axis in figures:
-        axis.grid(alpha=0.2)
-    plt.tight_layout()
-    plt.show()
