@@ -58,44 +58,59 @@ def run(
     x = make_grid(samplesize)
     knots = np.sort(rng.random(knotsize))
     values = np.arange(1, knotsize + 1, dtype=float)
-    mu = staircase(x, knots, values)
-    mu = mu - 2 * np.floor(mu / 2)
-    y = mu + rng.standard_normal(samplesize)
+    mu = staircase(
+        x, knots, values
+    )  # step function with knots and values, mu = f(x) = sum_{i=1}^{knotsize} values[i] * 1_{x >= knots[i]}
+    mu = mu - 2 * np.floor(
+        mu / 2
+    )  # make the function periodic with period 2, mu = f(x) mod 2, pq pas mu % 2?
+    y = mu + rng.standard_normal(
+        samplesize
+    )  # modulo from staircase function + normal noise
 
     coefficients, splits, parents, scales = fauht1d(x, y, gamma, return_scales=True)
     scales[scales < np.finfo(float).eps] = 1.0
     normalized = coefficients / scales
     normalized_thresholded, _ = min_gcv_soft(normalized)
-    thresholded = iauht1d(x, normalized_thresholded * scales, splits)
-
+    thresholded = iauht1d(
+        x, normalized_thresholded * scales, splits
+    )  # soft thresholded signal
+    # tree
     sizes = np.arange(1, samplesize)
     _, subtrees = max_mass_subtree(normalized**2, parents, samplesize - 1)
+    # model selecition criteria
     prediction_error = sample_prediction_error(subtrees, normalized, normalized)
-    mirror = mirror_correction(x, gamma, sizes, rng)
+    mirror = mirror_correction(
+        x, gamma, sizes, rng
+    )  # correct the df to account for the information spent to locate the split positions
     sse = prediction_error * samplesize
     cpk = sse / samplesize + 2 * sizes / samplesize - 1
-    nu = sizes + mirror * samplesize
+    nu = sizes + mirror * samplesize  # adjusted df = model size + mirror correction
     gcvnu = (sse / samplesize) / (1 - nu / samplesize) ** 2
     cpnu = sse / samplesize + 2 * nu / samplesize - 1
-    istar = int(np.argmin(prediction_error))
-    i_cp = int(np.argmin(cpnu))
+    istar = int(
+        np.argmin(prediction_error)
+    )  # best size (minimizing PE compared to oracle)
+    i_cp = int(np.argmin(cpnu))  # best model selection using Mallows Cp
     selected_coefficients = np.zeros_like(coefficients)
     selected_coefficients[subtrees[i_cp]] = coefficients[subtrees[i_cp]]
-    tree = iauht1d(x, selected_coefficients, splits)
+    tree = iauht1d(x, selected_coefficients, splits)  # hard thresholded tree
 
     if diagnostics:
         transform = fauht1d_from_refinement(x, np.eye(samplesize), splits)
-        signal_coefficients = fauht1d_from_refinement(x, mu, splits) / scales
+        signal_coefficients = fauht1d_from_refinement(x, mu, splits) / scales  # oracle
         _, oracle_subtrees = max_mass_subtree(
             signal_coefficients**2, parents, samplesize - 1
         )
         oracle_prediction_error = sample_prediction_error(
             oracle_subtrees, normalized, signal_coefficients
         )
-        cv_hhalf = cv_sparse_selection(
+        cv_hhalf = cv_sparse_selection(  # k-fold cross validation with half of the samples left out
             y, transform / scales[:, None], subtrees, max(1, samplesize // 2)
         )
-        cv_hhalf = cv_hhalf - cv_hhalf[istar] + prediction_error[istar]
+        cv_hhalf = (
+            cv_hhalf - cv_hhalf[istar] + prediction_error[istar]
+        )  # recalibrate the CV curve for comparison
     else:
         oracle_prediction_error = np.full(sizes.shape, np.nan)
         cv_hhalf = np.full(sizes.shape, np.nan)

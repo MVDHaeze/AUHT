@@ -30,12 +30,18 @@ def fauht1d(
     n = x.size
     if y_rows.shape[0] != n:
         y_rows = y_rows.T
-    moments = init_moments(x)
-    moments[[0, -1]] *= 2.0
-    coefficients = np.zeros((n, y_rows.shape[1]), dtype=float)
-    coefficients[0] = moments @ y_rows / moments.sum()
-    scales = np.ones(n)
-    scales[0] = np.sqrt(np.sum(moments**2)) / moments.sum()
+    moments = init_moments(x)  # the weights for the grid points
+    moments[
+        [0, -1]
+    ] *= 2.0  # Double the first and last points to account for the half-length intervals at the boundaries.
+    coefficients = np.zeros(
+        (n, y_rows.shape[1]), dtype=float
+    )  # Initialize the coefficients array to store the transform coefficients for each level of the transform.
+    coefficients[0] = (
+        moments @ y_rows / moments.sum()
+    )  # Compute the first coefficient as the weighted average of y_rows using the moments. (global mean), coefficient[0] = a * y_rows
+    scales = np.ones(n)  # Initialize the scales array to store the norms.
+    scales[0] = np.sqrt(np.sum(moments**2)) / moments.sum()  # = norme ║a║ (║ : alt+186)
 
     intervals = [0, n]
     interval_coefficients = [0]
@@ -46,7 +52,9 @@ def fauht1d(
     while k < n:
         new_intervals = [intervals[0]]
         new_interval_coefficients: list[int] = []
-        for interval_index in range(len(intervals) - 1):
+        for interval_index in range(
+            len(intervals) - 1
+        ):  # split [left, right) into [left, split) and [split, right)
             left, right = intervals[interval_index : interval_index + 2]
             length = right - left
             if length > 1:
@@ -59,7 +67,7 @@ def fauht1d(
                 right_sum = np.cumsum(weighted[::-1], axis=0)[::-1][1:]
                 contrast_values = (
                     right_sum / right_mass[:, None] - left_sum / left_mass[:, None]
-                )
+                )  # contrast(for sub s) = wieghted mean from right side - weighted mean from left side
                 m2 = m * m
                 contrast_norms = np.sqrt(
                     np.cumsum(m2)[:-1] / left_mass**2
@@ -68,7 +76,7 @@ def fauht1d(
                 scores = np.max(
                     np.abs(contrast_values) / contrast_norms[:, None] ** gamma,
                     axis=1,
-                )
+                )  # what will be used to determine the best split position, gamma make the tradeoff between contrast and norm
                 split_offset = int(np.argmax(scores))
                 split_position = left + split_offset + 1
                 coefficients[k] = contrast_values[split_offset]
@@ -89,6 +97,7 @@ def fauht1d(
     return out, split_positions, parents
 
 
+# recompute contrast values and norms based on split_positionns from fauht (skip the search)
 def fauht1d_from_refinement(
     x: np.ndarray, y: np.ndarray, split_positions: np.ndarray
 ) -> np.ndarray:

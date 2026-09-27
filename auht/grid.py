@@ -27,10 +27,16 @@ def staircase(xx: np.ndarray, knots: np.ndarray, values: np.ndarray) -> np.ndarr
 
 
 def init_moments(x: np.ndarray) -> np.ndarray:
-    """Compute finest-scale integration weights for a one-dimensional grid."""
+    """Compute finest-scale weights for a one-dimensional grid."""
     x = np.asarray(x, dtype=float).reshape(-1)
-    edges = np.empty(x.size + 1, dtype=float)
-    edges[0] = x[0]
-    edges[-1] = x[-1]
-    edges[1:-1] = (x[:-1] + x[1:]) / 2.0
-    return np.diff(edges)
+    edges = np.empty(
+        x.size + 1, dtype=float
+    )  # Compute the edge points of the intervals.
+    edges[0] = x[0]  # first edge = first grid point
+    edges[-1] = x[-1]  # last edge = last grid point
+    edges[1:-1] = (
+        x[:-1] + x[1:]
+    ) / 2.0  # others edges = midpoints of adjacent grid points
+    return np.diff(
+        edges
+    )  # return the legnths between the egdes = weight of the grid points
