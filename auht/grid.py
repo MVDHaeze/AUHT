@@ -13,7 +13,7 @@ def make_grid(n: int) -> np.ndarray:
 
 
 def staircase(xx: np.ndarray, knots: np.ndarray, values: np.ndarray) -> np.ndarray:
-    """Evaluate the right-continuous step function used by MATLAB ``staircase``."""
+    """Evaluate the right-continuous step function defined by ``knots`` and ``values`` at the points ``xx``."""
     xx = np.asarray(xx, dtype=float)
     knots = np.asarray(knots, dtype=float).reshape(-1)
     values = np.asarray(values, dtype=float)
