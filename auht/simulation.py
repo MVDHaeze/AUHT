@@ -45,16 +45,15 @@ class Result:
     snr_tree: float
 
 
-def run(
+def generate_signal(
     samplesize: int = 3000,
-    gamma: float = 2.0,
     seed: int = 0,
-    diagnostics: bool = True,
     knotsize: int = 17,
-) -> Result:
-    """Run the simulation.  ``diagnostics=False`` skips the plot-only curves
-    (oracle error, cross-validation) and the dense n-by-n transform."""
-    rng = np.random.default_rng(seed)
+    *,
+    rng: np.random.Generator | None = None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    if rng is None:
+        rng = np.random.default_rng(seed)
     x = make_grid(samplesize)
     knots = np.sort(rng.random(knotsize))
     values = np.arange(1, knotsize + 1, dtype=float)
@@ -64,10 +63,22 @@ def run(
     mu = mu - 2 * np.floor(
         mu / 2
     )  # make the function periodic with period 2, mu = f(x) mod 2, pq pas mu % 2?
-    y = mu + rng.standard_normal(
-        samplesize
-    )  # modulo from staircase function + normal noise
+    y = mu + rng.standard_normal(samplesize)
+    return x, mu, y
 
+
+def run(
+    samplesize: int = 3000,
+    gamma: float = 2.0,
+    seed: int = 0,
+    diagnostics: bool = True,
+    knotsize: int = 17,
+) -> Result:
+    """Run the simulation.  ``diagnostics=False`` skips the plot-only curves
+    (oracle error, cross-validation) and the dense n-by-n transform."""
+
+    rng = np.random.default_rng(seed)
+    x, mu, y = generate_signal(samplesize, seed, knotsize, rng=rng)
     coefficients, splits, parents, scales = fauht1d(x, y, gamma, return_scales=True)
     scales[scales < np.finfo(float).eps] = 1.0
     normalized = coefficients / scales

@@ -314,6 +314,13 @@ def plot_result(result: Result) -> None:
     interactive_tree_fig.subplots_adjust(bottom=0.22)
 
     signal_ax.plot(result.x, result.mu, "r", linewidth=2, label="truth")
+    signal_ax.axhline(
+        tree_coefficients[0],
+        color="darkorange",
+        linestyle="--",
+        linewidth=1.2,
+        label=f"global weighted mean = {tree_coefficients[0]:.4g}",
+    )
     signal_ax.plot(
         result.x,
         result.tree,

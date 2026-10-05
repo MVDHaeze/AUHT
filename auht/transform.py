@@ -92,6 +92,7 @@ def fauht1d(
         intervals = new_intervals
         interval_coefficients = new_interval_coefficients
     out = coefficients[:, 0] if was_vector else coefficients
+
     if return_scales:
         return out, split_positions, parents, scales
     return out, split_positions, parents
