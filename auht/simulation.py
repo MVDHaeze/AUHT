@@ -6,18 +6,20 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .bottom_up import build_bottom_up_tree
-from .grid import make_grid, staircase
-from .metrics import snr_db
-from .selection import (
-    BottomUpSelection,
-    bottom_up_selection,
+from .BottomUp.build_tree import build_bottom_up_tree
+from .Generic.grid import make_grid, staircase
+from .Generic.metrics import snr_db
+from .TopDown.selection import (
     cv_sparse_selection,
     max_mass_subtree,
     mirror_correction,
     sample_prediction_error,
 )
-from .threshold import min_gcv_soft
+from .BottomUp.selection import (
+    bottom_up_selection,
+    BottomUpSelection,
+)
+from .Generic.threshold import min_gcv_soft
 from .transform import fauht1d, fauht1d_from_refinement, iauht1d
 
 

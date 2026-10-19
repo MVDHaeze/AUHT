@@ -1,0 +1,6 @@
+.venv/
+.idea/
+__pycache__/
+.vscode/
+auht.egg-info/
+**/__pycache__/**

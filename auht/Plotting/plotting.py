@@ -8,11 +8,10 @@ from typing import TYPE_CHECKING
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.widgets import Button
-
-from .transform import fauht1d_from_refinement, iauht1d
+from ..transform import fauht1d_from_refinement, iauht1d
 
 if TYPE_CHECKING:
-    from .simulation import Result
+    from ..simulation import Result
 
 _INTERACTIVE_BUTTONS: list[tuple[Button, Button]] = []
 
@@ -190,7 +189,9 @@ def plot_result(result: Result) -> None:
                 color="black",
                 label="oracle prediction error",
             )
-        axes[1].plot(result.sizes, result.cpnu, color="forestgreen", label="adjusted Cp")
+        axes[1].plot(
+            result.sizes, result.cpnu, color="forestgreen", label="adjusted Cp"
+        )
         axes[1].plot(result.sizes, result.gcvnu, color="magenta", label="adjusted GCV")
         if np.isfinite(result.cv_hhalf).any():
             axes[1].plot(result.sizes, result.cv_hhalf, color="blue", label="CV")

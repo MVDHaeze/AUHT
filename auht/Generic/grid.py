@@ -1,33 +1,29 @@
-"""Grid and signal-construction helpers."""
-
-from __future__ import annotations
-
 import numpy as np
 
 
 def make_grid(n: int) -> np.ndarray:
-    """Generate a one-dimensional grid of ``n`` points in [0, 1]."""
+    """Generate a one-dimensional grid of n points in [0, 1]."""
     if n < 2:
         return np.zeros(n, dtype=float)
     return np.linspace(0.0, 1.0, n)
 
 
-def staircase(xx: np.ndarray, knots: np.ndarray, values: np.ndarray) -> np.ndarray:
-    """Evaluate the right-continuous step function defined by ``knots`` and ``values`` at the points ``xx``."""
-    xx = np.asarray(xx, dtype=float)
-    knots = np.asarray(knots, dtype=float).reshape(-1)
+def staircase(x: np.ndarray, steps: np.ndarray, values: np.ndarray) -> np.ndarray:
+    """Compute the right-continuous step function defined by steps and values at points x."""
+    x = np.asarray(x, dtype=float)
+    steps = np.asarray(steps, dtype=float).reshape(-1)
     values = np.asarray(values, dtype=float)
-    if knots.size != values.size:
-        raise ValueError("knots and values must have the same length")
-    indices = np.searchsorted(knots, xx, side="right") - 1
-    result = np.zeros_like(xx, dtype=float)
+    if steps.size != values.size:
+        raise ValueError("steps and values must have the same length")
+    indices = np.searchsorted(steps, x, side="right") - 1
+    result = np.zeros_like(x, dtype=float)
     valid = indices >= 0
     result[valid] = values[np.minimum(indices[valid], values.size - 1)]
     return result
 
 
 def init_moments(x: np.ndarray) -> np.ndarray:
-    """Compute finest-scale weights for a one-dimensional grid."""
+    """Compute grid point weights for a one-dimensional grid."""
     x = np.asarray(x, dtype=float).reshape(-1)
     edges = np.empty(
         x.size + 1, dtype=float

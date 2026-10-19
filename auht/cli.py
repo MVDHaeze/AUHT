@@ -1,11 +1,9 @@
-"""Command-line entry point for the AUHT illustration."""
-
 from __future__ import annotations
 
 import argparse
 import time
 
-from .plotting import plot_result
+from .Plotting.plotting import plot_result
 from .simulation import run
 
 

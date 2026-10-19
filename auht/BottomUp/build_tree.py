@@ -1,11 +1,7 @@
-"""Fine-to-coarse construction of a bottom-up adaptive Haar tree."""
-
-from __future__ import annotations
-
 import numpy as np
 
 
-def build_bottom_up_tree(signal, weights=None, q=1, contrast_merged="highest"):
+def build_bottom_up_tree(signal: list, weights=None, q=1, contrast_merged="highest"):
     """Build a fine-to-coarse tree by merging adjacent signal segments."""
     values = list(signal)
     weights = list(np.ones(len(values)) if weights is None else weights)
@@ -14,30 +10,47 @@ def build_bottom_up_tree(signal, weights=None, q=1, contrast_merged="highest"):
     active_node = _make_leaf_nodes(values, weights)
     merged_trees = []
 
-    while len(active_node) > 1:
+    while (
+        len(active_node) > 1
+    ):  # stop when only one node remains, which is the root of the tree
         best_index, best_contrast_score = _find_best_merge_index(
             active_node, q, contrast_merged
-        )
+        )  # find the index of the best pair of adjacent nodes to merge based on the contrast score
         left, right = active_node[best_index], active_node[best_index + 1]
-        tree_node = _merge_pair(left, right, best_contrast_score)
+        tree_node = _merge_pair(
+            left, right, best_contrast_score
+        )  # merge the best pair of adjacent nodes into a new node
 
-        merged_trees.append(tree_node)
-        active_node[best_index : best_index + 2] = [tree_node]
+        merged_trees.append(
+            tree_node
+        )  # keep track of the merged nodes for later analysis
+        active_node[best_index : best_index + 2] = [
+            tree_node
+        ]  # replace the two merged nodes with the new node in the active_node list
 
-    global_weighted_mean = active_node[0]["mean"]
+    global_weighted_mean = active_node[0][
+        "mean"
+    ]  # the mean of the root node represents the global weighted mean of the entire signal
     return active_node[0], merged_trees, global_weighted_mean
 
 
-def _get_contrast_score(left, right, q) -> float:
-    wl = left["weight"]
-    wr = right["weight"]
-    contrast = (right["mean"] - left["mean"]) / (1 / wr + 1 / wl) ** (q / 2)
-    return abs(contrast)
+def _get_contrast_score(
+    left: dict, right: dict, q: int, wavelet: str = "Haar"
+) -> float:
+    """Compute the contrast score for merging two adjacent nodes based on the specified wavelet type. By default, the Haar wavelet is used."""
+    if wavelet == "Haar":
+        wl = left["weight"]
+        wr = right["weight"]
+        contrast = (right["mean"] - left["mean"]) / (1 / wr + 1 / wl) ** (q / 2)
+        return abs(contrast)
+    else:
+        raise ValueError("unsupported wavelet")
 
 
 def _validate_build_inputs(
     values: list, weights: list, q: float, contrast_merged: str
 ) -> None:
+    """Make sure the inputs for building the bottom-up tree are valid. Should return None if valid, otherwise raise ValueError with a descriptive message."""
     if len(weights) != len(values):
         raise ValueError("signal and weights must have the same length")
     if any(w <= 0 for w in weights):
@@ -51,6 +64,7 @@ def _validate_build_inputs(
 
 
 def _make_leaf_nodes(values: list, weights: list) -> list[dict]:
+    """Create leaf nodes for the bottom-up tree from the input signal and weights."""
     return [
         {
             "start": i,
@@ -68,19 +82,22 @@ def _make_leaf_nodes(values: list, weights: list) -> list[dict]:
 def _find_best_merge_index(
     active_node: list[dict], q: float, contrast_merged: str
 ) -> tuple[int, float]:
+    """Find the index of the best pair of adjacent nodes to merge based on the contrast score."""
     best_index = 0
     best_contrast_score = (
         -float("inf") if contrast_merged == "highest" else float("inf")
-    )
+    )  # initialize the best contrast score to negative infinity for "highest" or positive infinity for "lowest"
 
     for i in range(len(active_node) - 1):
         left, right = active_node[i], active_node[i + 1]
-        contrast_score = _get_contrast_score(left, right, q)
+        contrast_score = _get_contrast_score(
+            left, right, q
+        )  # compute the contrast score for the current pair of adjacent nodes
         is_better = (
             contrast_score > best_contrast_score
             if contrast_merged == "highest"
             else contrast_score < best_contrast_score
-        )
+        )  # determine if the current contrast score is better than the best contrast score found so far based on the specified contrast_merged criterion
         if is_better:
             best_contrast_score = contrast_score
             best_index = i
