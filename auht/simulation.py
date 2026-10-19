@@ -7,7 +7,6 @@ from dataclasses import dataclass
 import numpy as np
 
 from .BottomUp.build_tree import build_bottom_up_tree
-from .Generic.grid import make_grid, staircase
 from .Generic.metrics import snr_db
 from .TopDown.selection import (
     cv_sparse_selection,
@@ -53,28 +52,6 @@ class Result:
     bottom_up_selection: BottomUpSelection | None = None
 
 
-def generate_signal(
-    samplesize: int = 3000,
-    seed: int = 0,
-    knotsize: int = 17,
-    *,
-    rng: np.random.Generator | None = None,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    if rng is None:
-        rng = np.random.default_rng(seed)
-    x = make_grid(samplesize)
-    knots = np.sort(rng.random(knotsize))
-    values = np.arange(1, knotsize + 1, dtype=float)
-    mu = staircase(
-        x, knots, values
-    )  # step function with knots and values, mu = f(x) = sum_{i=1}^{knotsize} values[i] * 1_{x >= knots[i]}
-    mu = mu - 2 * np.floor(
-        mu / 2
-    )  # make the function periodic with period 2, mu = f(x) mod 2, pq pas mu % 2?
-    y = mu + rng.standard_normal(samplesize)
-    return x, mu, y
-
-
 def run(
     samplesize: int = 3000,
     gamma: float = 2.0,
@@ -83,7 +60,7 @@ def run(
     knotsize: int = 17,
     method: str = "top_down",
     q: float = 1.0,
-    contrast_merged: str = "highest",
+    contrast_merged: str = "lowest",
     mirror_repetitions: int = 1,
 ) -> Result:
     """Run top-down or bottom-up AUHT model selection.

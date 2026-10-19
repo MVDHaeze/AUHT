@@ -6,7 +6,7 @@ from bisect import bisect_left
 
 import numpy as np
 
-from .Generic.grid import init_moments
+from .Generic.signal import init_moments
 
 
 def _as_rows(values: np.ndarray) -> tuple[np.ndarray, bool]:

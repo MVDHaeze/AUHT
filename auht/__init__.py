@@ -1,7 +1,7 @@
 """Adaptive Unbalanced Haar Transform package."""
 
 from .BottomUp.build_tree import build_bottom_up_tree
-from .Generic.grid import init_moments, make_grid, staircase
+from .Generic.signal import init_moments
 from .TopDown.selection import (
     cv_sparse_selection,
     max_mass_subtree,

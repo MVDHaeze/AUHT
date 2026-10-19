@@ -1,7 +1,7 @@
 import numpy as np
 
 
-def build_bottom_up_tree(signal: list, weights=None, q=1, contrast_merged="highest"):
+def build_bottom_up_tree(signal: list, weights=None, q=1, contrast_merged="lowest"):
     """Build a fine-to-coarse tree by merging adjacent signal segments."""
     values = list(signal)
     weights = list(np.ones(len(values)) if weights is None else weights)
