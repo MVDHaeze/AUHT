@@ -6,9 +6,12 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .bottom_up import build_bottom_up_tree
 from .grid import make_grid, staircase
 from .metrics import snr_db
 from .selection import (
+    BottomUpSelection,
+    bottom_up_selection,
     cv_sparse_selection,
     max_mass_subtree,
     mirror_correction,
@@ -43,6 +46,9 @@ class Result:
     snr_input: float
     snr_thresholded: float
     snr_tree: float
+    method: str = "top_down"
+    selected_size: int | None = None
+    bottom_up_selection: BottomUpSelection | None = None
 
 
 def generate_signal(
@@ -73,12 +79,68 @@ def run(
     seed: int = 0,
     diagnostics: bool = True,
     knotsize: int = 17,
+    method: str = "top_down",
+    q: float = 1.0,
+    contrast_merged: str = "highest",
+    mirror_repetitions: int = 1,
 ) -> Result:
-    """Run the simulation.  ``diagnostics=False`` skips the plot-only curves
-    (oracle error, cross-validation) and the dense n-by-n transform."""
+    """Run top-down or bottom-up AUHT model selection.
+
+    ``diagnostics=False`` skips oracle prediction error and cross-validation;
+    the top-down path also skips construction of the dense transform matrix.
+    """
 
     rng = np.random.default_rng(seed)
     x, mu, y = generate_signal(samplesize, seed, knotsize, rng=rng)
+    if method == "bottom_up":
+        selection = bottom_up_selection(
+            y,
+            build_bottom_up_tree,
+            target=mu if diagnostics else None,
+            q=q,
+            contrast_merged=contrast_merged,
+            cross_validate=diagnostics,
+            mirror_repetitions=mirror_repetitions,
+            rng=rng,
+        )
+        oracle_prediction_error = selection.oracle_prediction_error
+        istar = (
+            int(np.argmin(oracle_prediction_error))
+            if diagnostics
+            else int(np.argmin(selection.prediction_error))
+        )
+        selected_fit = selection.selected_fit
+        return Result(
+            x=x,
+            mu=mu,
+            y=y,
+            thresholded=selected_fit,
+            inverse_coefficients=np.empty(0),
+            splits=np.empty(0, dtype=int),
+            tree=selected_fit,
+            sizes=selection.sizes,
+            prediction_error=selection.prediction_error,
+            oracle_prediction_error=oracle_prediction_error,
+            mirror_prediction_error=selection.cpnu,
+            cpk=selection.cpk,
+            nu=selection.nu,
+            gcvnu=selection.gcvnu,
+            cpnu=selection.cpnu,
+            cv_hhalf=selection.cv,
+            istar=istar,
+            i_cp=selection.i_cp,
+            parents=np.empty(0, dtype=int),
+            selected_subtree=np.empty(0, dtype=int),
+            snr_input=snr_db(mu, y - mu),
+            snr_thresholded=snr_db(mu, selected_fit - mu),
+            snr_tree=snr_db(mu, selected_fit - mu),
+            method=method,
+            selected_size=selection.selected_size,
+            bottom_up_selection=selection,
+        )
+    if method != "top_down":
+        raise ValueError("method must be either 'top_down' or 'bottom_up'")
+
     coefficients, splits, parents, scales = fauht1d(x, y, gamma, return_scales=True)
     scales[scales < np.finfo(float).eps] = 1.0
     normalized = coefficients / scales
@@ -150,4 +212,6 @@ def run(
         snr_input=snr_db(mu, y - mu),
         snr_thresholded=snr_db(mu, thresholded - mu),
         snr_tree=snr_db(mu, tree - mu),
+        method=method,
+        selected_size=int(len(subtrees[i_cp])),
     )

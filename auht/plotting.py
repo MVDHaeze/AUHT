@@ -163,6 +163,46 @@ def _best_ticks(upper: float, maximum: int = 9) -> np.ndarray:
 
 
 def plot_result(result: Result) -> None:
+    if result.method == "bottom_up":
+        figure, axes = plt.subplots(1, 2, figsize=(13, 4))
+        axes[0].plot(
+            result.x, result.y, color="0.7", linewidth=0.8, label="observations"
+        )
+        axes[0].plot(result.x, result.mu, "r", linewidth=2, label="truth")
+        axes[0].plot(
+            result.x,
+            result.tree,
+            color="navy",
+            linewidth=1.5,
+            label=f"selected bottom-up fit ({result.selected_size} pieces)",
+        )
+        axes[0].set_title("Bottom-up AUHT selection")
+        axes[0].legend()
+        axes[0].grid(alpha=0.2)
+
+        axes[1].plot(
+            result.sizes, result.prediction_error, color="red", label="prediction error"
+        )
+        if np.isfinite(result.oracle_prediction_error).any():
+            axes[1].plot(
+                result.sizes,
+                result.oracle_prediction_error,
+                color="black",
+                label="oracle prediction error",
+            )
+        axes[1].plot(result.sizes, result.cpnu, color="forestgreen", label="adjusted Cp")
+        axes[1].plot(result.sizes, result.gcvnu, color="magenta", label="adjusted GCV")
+        if np.isfinite(result.cv_hhalf).any():
+            axes[1].plot(result.sizes, result.cv_hhalf, color="blue", label="CV")
+        axes[1].set_xlabel("model size (pieces)")
+        axes[1].set_ylabel("criterion value")
+        axes[1].set_title("Bottom-up model-size selection")
+        axes[1].legend()
+        axes[1].grid(alpha=0.2)
+        figure.tight_layout()
+        plt.show()
+        return
+
     figures = plt.subplots(2, 3, figsize=(17, 8))[1].ravel()
     figures[0].plot(
         result.x, result.y, color="0.65", linewidth=0.8, label="observations"
