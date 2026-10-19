@@ -150,3 +150,72 @@ def iauht1d(
         result[left] -= fraction * coeff_rows[k]
         result[right] += (1.0 - fraction) * coeff_rows[k]
     return result[:, 0] if was_vector else result
+
+
+def iauht1d_sse_trace(
+    x: np.ndarray,
+    coefficients: np.ndarray,
+    split_positions: np.ndarray,
+    target: np.ndarray,
+    max_steps: int | None = None,
+):
+    """Yield the SSE of the top-down reconstruction against the target after
+    each additional coefficient (in split order) is applied, one value per
+    step
+    """
+    x = np.asarray(x, dtype=float).reshape(-1)
+    coeff_rows, _ = _as_rows(coefficients)
+    target_rows, _ = _as_rows(target)
+    n = x.size
+    moments = init_moments(x)
+    moments[[0, -1]] *= 2.0
+    result = np.ones((n, coeff_rows.shape[1])) * coeff_rows[0]
+    sse = np.sum((result - target_rows) ** 2)
+    intervals = [0, n]
+    max_steps = n - 1 if max_steps is None else min(max_steps, n - 1)
+    for k in range(1, max_steps + 1):
+        split = int(split_positions[k])
+        interval_index = bisect_left(intervals, split) - 1
+        intervals.insert(interval_index + 1, split)
+        left = slice(intervals[interval_index], intervals[interval_index + 1])
+        right = slice(intervals[interval_index + 1], intervals[interval_index + 2])
+        left_mass = moments[left].sum()
+        right_mass = moments[right].sum()
+        fraction = right_mass / (left_mass + right_mass)
+
+        sse -= np.sum((result[left] - target_rows[left]) ** 2)
+        sse -= np.sum((result[right] - target_rows[right]) ** 2)
+        result[left] -= fraction * coeff_rows[k]
+        result[right] += (1.0 - fraction) * coeff_rows[k]
+        sse += np.sum((result[left] - target_rows[left]) ** 2)
+        sse += np.sum((result[right] - target_rows[right]) ** 2)
+
+        yield float(sse)
+
+
+def bottom_up_sse_trace(merged_trees, global_mean, target, max_steps=None):
+    """Yield the SSE of the bottom-up reconstruction against the target as
+    each merge is run through root-first, one value per step.
+    """
+    target = np.asarray(target, dtype=float).reshape(-1)
+    n = target.size
+    signal = np.full(n, global_mean, dtype=float)
+    sse = np.sum((signal - target) ** 2)
+    max_steps = (
+        len(merged_trees) if max_steps is None else min(max_steps, len(merged_trees))
+    )
+    for step, node in enumerate(reversed(merged_trees), start=1):
+        if step > max_steps:
+            break
+        left_node, right_node = node["left"], node["right"]
+        left = slice(left_node["start"], left_node["end"])
+        right = slice(right_node["start"], right_node["end"])
+
+        sse -= np.sum((signal[left] - target[left]) ** 2)
+        sse -= np.sum((signal[right] - target[right]) ** 2)
+        signal[left] = left_node["mean"]
+        signal[right] = right_node["mean"]
+        sse += np.sum((signal[left] - target[left]) ** 2)
+        sse += np.sum((signal[right] - target[right]) ** 2)
+
+        yield float(sse)
