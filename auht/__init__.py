@@ -1,7 +1,7 @@
 """Adaptive Unbalanced Haar Transform package."""
 
 from .build_tree import build_bottom_up_tree
-from .signal import init_moments
+
 from .selection2 import (
     cv_sparse_selection,
     max_mass_subtree,
@@ -15,7 +15,7 @@ from .selection import (
 )
 from .threshold import gcv_soft, min_gcv_soft, soft_threshold
 from .transform import fauht1d, fauht1d_from_refinement, iauht1d
-from .utils.utils import snr_db
+from .utils.utils import snr_db, init_moments
 
 __all__ = [
     "BottomUpSelection",

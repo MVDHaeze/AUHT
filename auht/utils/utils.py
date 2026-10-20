@@ -3,7 +3,7 @@ import numpy as np
 
 
 # filter the simulation dictionary to only include keys that are valid parameters for the function, keep simulation parameters in one place, and avoid passing unknown parameters to the function
-def subset_for(func: function, d: list, strict: bool = False):
+def subset_for(func: callable, d: dict, strict: bool = False):
     """filters args list for function"""
     params = inspect.signature(func).parameters
     unknown = set(d) - set(params)

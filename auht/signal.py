@@ -45,8 +45,10 @@ def generate_signal(
         mu / 2
     )  # make the function periodic with period 2, mu = f(x) mod 2, pq pas mu % 2?
     if noise == "gaussian":
-        y = mu + rng.standard_normal(samplesize)
+        noise = rng.standard_normal(samplesize)
+    elif noise == "poisson":
+        noise = rng.poisson(lam=0.5, size=samplesize)
     else:
         raise ValueError(f"Unsupported noise type: {noise}")
-
+    y = mu + noise
     return x, mu, y

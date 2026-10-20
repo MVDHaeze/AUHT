@@ -52,6 +52,7 @@ class Result:
     snr_thresholded: float  # the signal-to-noise ratio of the thresholded signal
     snr_tree: float  # the signal-to-noise ratio of the tree signal
     method: str  # the method used for the simulation
+    contrast_merged: str  # highest or lowest
     selected_size: int | None = None  # the size of the selected node
     bottom_up_selection: BottomUpSelection | None = None  #
 
@@ -66,6 +67,7 @@ def run(
     contrast_merged: str = "lowest",
     mirror_repetitions: int = 1,
     method: str = "f2c",
+    noise: str = "gaussian",
 ) -> Result:
     """Run top-down or bottom-up AUHT model selection."""
     if method not in ("f2c", "c2f"):
@@ -81,7 +83,7 @@ def run(
     start_time = time.perf_counter()
 
     rng = np.random.default_rng(seed)
-    x, mu, y = generate_signal(samplesize, seed, steps, rng=rng)
+    x, mu, y = generate_signal(samplesize, seed, steps, rng=rng, noise=noise)
     if method == "f2c":
         selection = bottom_up_selection(
             y,
@@ -132,6 +134,7 @@ def run(
             method=method,
             selected_size=selection.selected_size,
             bottom_up_selection=selection,
+            contrast_merged=contrast_merged,
         )
 
     else:
@@ -211,4 +214,5 @@ def run(
             snr_tree=snr_db(mu, tree - mu),
             method=method,
             selected_size=int(len(subtrees[i_cp])),
+            contrast_merged="N.A. (c2f)",
         )
