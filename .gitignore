@@ -4,3 +4,5 @@ __pycache__/
 .vscode/
 auht.egg-info/
 **/__pycache__/**
+Matlab Legacy/
+**/__pycache__/**

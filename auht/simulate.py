@@ -1,10 +1,10 @@
 from dataclasses import dataclass
 
 import numpy as np
-from ..Generic.signal import generate_signal
-from ..BottomUp.build_tree import build_bottom_up_tree
-from ..Generic.metrics import snr_db
-from ..BottomUp.selection import (
+from .signal import generate_signal
+from .build_tree import build_bottom_up_tree
+from .metrics import snr_db
+from .selection import (
     bottom_up_selection,
     BottomUpSelection,
 )
@@ -16,6 +16,7 @@ class Result:
     x: np.ndarray  # the input signal
     mu: np.ndarray  # the true underlying signal
     y: np.ndarray  # the observed signal (input signal with noise)
+    samplesize: int  # the size of the sample simulated :)
     thresholded: np.ndarray  # the thresholded signal after applying the AUHT method
     inverse_coefficients: np.ndarray  # the inverse coefficients of the AUHT transform
     splits: np.ndarray  # the indices of the splits in the signal
@@ -50,7 +51,7 @@ def run(
     gamma: float = 2.0,
     seed: int = 0,
     diagnostics: bool = True,
-    knotsize: int = 17,
+    steps: int = 17,
     q: float = 1.0,
     contrast_merged: str = "lowest",
     mirror_repetitions: int = 1,
@@ -62,7 +63,7 @@ def run(
     """
 
     rng = np.random.default_rng(seed)
-    x, mu, y = generate_signal(samplesize, seed, knotsize, rng=rng)
+    x, mu, y = generate_signal(samplesize, seed, steps, rng=rng)
     selection = bottom_up_selection(
         y,
         build_bottom_up_tree,
@@ -84,6 +85,7 @@ def run(
         x=x,
         mu=mu,
         y=y,
+        samplesize=samplesize,
         thresholded=selected_fit,
         inverse_coefficients=np.empty(0),
         splits=np.empty(0, dtype=int),

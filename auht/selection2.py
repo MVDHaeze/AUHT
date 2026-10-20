@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ..transform import fauht1d
+from .transform import fauht1d
 
 
 def _merge(p: np.ndarray, c: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

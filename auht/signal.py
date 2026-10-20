@@ -41,7 +41,8 @@ def init_moments(x: np.ndarray) -> np.ndarray:
 def generate_signal(
     samplesize: int = 3000,
     seed: int = 0,
-    knotsize: int = 17,
+    steps: int = 17,
+    noise: str = "gaussian",
     *,
     rng: np.random.Generator | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -49,13 +50,17 @@ def generate_signal(
     if rng is None:
         rng = np.random.default_rng(seed)
     x = _make_grid(samplesize)
-    knots = np.sort(rng.random(knotsize))
-    values = np.arange(1, knotsize + 1, dtype=float)
+    knots = np.sort(rng.random(steps))
+    values = np.arange(1, steps + 1, dtype=float)
     mu = _staircase(
         x, knots, values
-    )  # step function with knots and values, mu = f(x) = sum_{i=1}^{knotsize} values[i] * 1_{x >= knots[i]}
+    )  # step function with knots and values, mu = f(x) = sum_{i=1}^{steps} values[i] * 1_{x >= knots[i]}
     mu = mu - 2 * np.floor(
         mu / 2
     )  # make the function periodic with period 2, mu = f(x) mod 2, pq pas mu % 2?
-    y = mu + rng.standard_normal(samplesize)
+    if noise == "gaussian":
+        y = mu + rng.standard_normal(samplesize)
+    else:
+        raise ValueError(f"Unsupported noise type: {noise}")
+
     return x, mu, y

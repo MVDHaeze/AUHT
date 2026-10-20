@@ -3,7 +3,7 @@ from __future__ import annotations
 import argparse
 import time
 
-from .Plotting.plotting import plot_result
+from .plotting import plot_result
 from .simulation import run
 
 

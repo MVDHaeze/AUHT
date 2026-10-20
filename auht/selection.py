@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from ..transform import bottom_up_sse_trace, fauht1d
+from .transform import bottom_up_sse_trace, fauht1d
 
 BottomUpTreeBuilder = Callable[..., tuple[dict, list[dict], float]]
 
