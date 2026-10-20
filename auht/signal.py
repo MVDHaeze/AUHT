@@ -1,3 +1,5 @@
+# TODO:
+
 import numpy as np
 
 
@@ -20,22 +22,6 @@ def _staircase(x: np.ndarray, steps: np.ndarray, values: np.ndarray) -> np.ndarr
     valid = indices >= 0
     result[valid] = values[np.minimum(indices[valid], values.size - 1)]
     return result
-
-
-def init_moments(x: np.ndarray) -> np.ndarray:
-    """Compute grid point weights for a one-dimensional grid."""
-    x = np.asarray(x, dtype=float).reshape(-1)
-    edges = np.empty(
-        x.size + 1, dtype=float
-    )  # Compute the edge points of the intervals.
-    edges[0] = x[0]  # first edge = first grid point
-    edges[-1] = x[-1]  # last edge = last grid point
-    edges[1:-1] = (
-        x[:-1] + x[1:]
-    ) / 2.0  # others edges = midpoints of adjacent grid points
-    return np.diff(
-        edges
-    )  # return the legnths between the egdes = weight of the grid points
 
 
 def generate_signal(
