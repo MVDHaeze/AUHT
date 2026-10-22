@@ -149,28 +149,31 @@ def run(
         sizes = np.arange(1, samplesize)
         _, subtrees = max_mass_subtree(normalized**2, parents, samplesize - 1)
         # model selecition criteria
-        prediction_error = sample_prediction_error(subtrees, normalized, normalized)
+        # training error of each data-selected subtree (MATLAB: SSE/n)
+        training_error = sample_prediction_error(subtrees, normalized, normalized)
+        # true prediction error of each data-selected subtree, measured
+        # against the noiseless signal (MATLAB: samplePE)
+        signal_coefficients = fauht1d_from_refinement(x, mu, splits) / scales
+        prediction_error = sample_prediction_error(
+            subtrees, normalized, signal_coefficients
+        )
         mirror = mirror_correction(
             x, gamma, sizes, rng
         )  # correct the df to account for the information spent to locate the split positions
-        sse = prediction_error * samplesize
+        sse = training_error * samplesize
         cpk = sse / samplesize + 2 * sizes / samplesize - 1
         nu = sizes + mirror * samplesize  # adjusted df = model size + mirror correction
         gcvnu = (sse / samplesize) / (1 - nu / samplesize) ** 2
         cpnu = sse / samplesize + 2 * nu / samplesize - 1
         i_star = int(
             np.argmin(prediction_error)
-        )  # best size (minimizing PE compared to oracle)
+        )  # best size: minimizes the true prediction error
         i_cp = int(np.argmin(cpnu))  # best model selection using Mallows Cp
         selected_coefficients = np.zeros_like(coefficients)
         selected_coefficients[subtrees[i_cp]] = coefficients[subtrees[i_cp]]
         tree = iauht1d(x, selected_coefficients, splits)  # hard thresholded tree
-
         if diagnostics:
             transform = fauht1d_from_refinement(x, np.eye(samplesize), splits)
-            signal_coefficients = (
-                fauht1d_from_refinement(x, mu, splits) / scales
-            )  # oracle
             _, oracle_subtrees = max_mass_subtree(
                 signal_coefficients**2, parents, samplesize - 1
             )
@@ -186,7 +189,6 @@ def run(
         else:
             oracle_prediction_error = np.full(sizes.shape, np.nan)
             cv_hhalf = np.full(sizes.shape, np.nan)
-
         return Result(
             x=x,
             mu=mu,
