@@ -196,7 +196,7 @@ def bottom_up_selection(
     i_gcv = int(np.argmin(gcvnu))
     i_cv = None if not cross_validate else int(np.argmin(cv))
     selected_fit = np.full(n, global_mean)
-    for node in reversed(merged_trees[n - i_cp :]):
+    for node in reversed(merged_trees[n - 1 - i_cp :]):
         left, right = node["left"], node["right"]
         selected_fit[left["start"] : left["end"]] = left["mean"]
         selected_fit[right["start"] : right["end"]] = right["mean"]
