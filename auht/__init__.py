@@ -15,7 +15,7 @@ from .selection import (
 )
 from .threshold import gcv_soft, min_gcv_soft, soft_threshold
 from .transform import fauht1d, fauht1d_from_refinement, iauht1d
-from .utils.utils import snr_db, init_moments
+from .utils.utils import compute_information_criteria, init_moments, compute_snr_db
 
 __all__ = [
     "BottomUpSelection",
@@ -32,6 +32,7 @@ __all__ = [
     "min_gcv_soft",
     "mirror_correction",
     "sample_prediction_error",
-    "snr_db",
+    "compute_information_criteria",
+    "compute_snr_db",
     "soft_threshold",
 ]
