@@ -8,13 +8,12 @@ from .utils.utils import compute_snr_db, compute_information_criteria
 from .selection import (
     bottom_up_selection,
     BottomUpSelection,
-)
-from .selection2 import (
-    cv_sparse_selection,
     max_mass_subtree,
-    mirror_correction,
     sample_prediction_error,
+    mirror_correction,
+    cv_sparse_selection,
 )
+
 from .threshold import min_gcv_soft
 from .transform import fauht1d, fauht1d_from_refinement, iauht1d
 
