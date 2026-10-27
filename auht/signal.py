@@ -25,30 +25,30 @@ def _staircase(x: np.ndarray, steps: np.ndarray, values: np.ndarray) -> np.ndarr
 
 
 def generate_signal(
-    samplesize: int = 3000,
+    sample_size: int = 3000,
     seed: int = 0,
-    steps: int = 17,
-    noise: str = "gaussian",
+    n_knots: int = 17,
+    noise_type: str = "gaussian",
     *,
     rng: np.random.Generator | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Generate a synthetic signal with a staircase structure and additive Gaussian noise."""
     if rng is None:
         rng = np.random.default_rng(seed)
-    x = _make_grid(samplesize)
-    knots = np.sort(rng.random(steps))
-    values = np.arange(1, steps + 1, dtype=float)
+    x = _make_grid(sample_size)
+    knots_positions = np.sort(rng.random(n_knots))
+    values = np.arange(1, n_knots + 1, dtype=float)
     mu = _staircase(
-        x, knots, values
+        x, knots_positions, values
     )  # step function with knots and values, mu = f(x) = sum_{i=1}^{steps} values[i] * 1_{x >= knots[i]}
     mu = mu - 2 * np.floor(
         mu / 2
     )  # make the function periodic with period 2, mu = f(x) mod 2, pq pas mu % 2?
-    if noise == "gaussian":
-        noise = rng.standard_normal(samplesize)
-    elif noise == "poisson":
-        noise = rng.poisson(lam=0.5, size=samplesize)
+    if noise_type == "gaussian":
+        noise = rng.standard_normal(size=sample_size)
+    elif noise_type == "poisson":
+        noise = rng.poisson(lam=0.5, size=sample_size)
     else:
-        raise ValueError(f"Unsupported noise type: {noise}")
+        raise ValueError(f"Unsupported noise type: {noise_type}")
     y = mu + noise
     return x, mu, y

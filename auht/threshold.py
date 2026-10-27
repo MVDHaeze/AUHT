@@ -1,4 +1,4 @@
-"""Soft-thresholding and MATLAB-compatible Fibonacci GCV search."""
+"""Soft-thresholding and Threshlab Fibonacci GCV search."""
 
 from __future__ import annotations
 
