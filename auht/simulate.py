@@ -1,9 +1,10 @@
 from dataclasses import dataclass
-
-import numpy as np
 import time
+import numpy as np
+
+from auht.build_tree import forward_bottom_up_tree
 from .signal import generate_signal
-from .build_tree import build_bottom_up_tree
+
 from .utils import compute_snr_db
 from .selection import (
     bottom_up_selection,
@@ -67,8 +68,10 @@ class Result:
     sim_knots_position: np.ndarray | None = (
         None  # the indices of the splits in the signal
     )
-    rt_parents: np.ndarray | None = None  # the parent indices of the nodes in the tree
-    selected_subtree: np.ndarray | None = None  # the indices of the selected subtree
+    # the parent indices of the nodes in the tree
+    rt_parents: np.ndarray | None = None
+    # the indices of the selected subtree
+    selected_subtree: np.ndarray | None = None
 
 
 def run(
@@ -128,10 +131,9 @@ def _run_f2c(
 ) -> Result:
     selection = bottom_up_selection(
         y,
-        build_bottom_up_tree,
+        tree_builder=forward_bottom_up_tree,
         target=mu if diagnostics else None,
         q=q,
-        contrast_merged="lowest",
         cross_validate=diagnostics,
         mirror_repetitions=mirror_repetitions,
         rng=rng,
@@ -202,29 +204,26 @@ def _run_c2f(
         training_error, sizes, nu, sample_size
     )
 
-    i_star = int(np.argmin(prediction_error))  # minimizes the true prediction error
+    # minimizes the true prediction error
+    i_star = int(np.argmin(prediction_error))
     i_cp = int(np.argmin(cpnu))  # Mallows Cp selection
 
     selected_coefficients = np.zeros_like(coefficients)
     selected_coefficients[subtrees[i_cp]] = coefficients[subtrees[i_cp]]
     tree = iauht1d(x, selected_coefficients, splits)
 
-    if diagnostics:
-        transform = fauht1d_from_refinement(x, np.eye(sample_size), splits)
-        _, oracle_subtrees = max_mass_subtree(
-            signal_coefficients**2, parents, sample_size - 1
-        )
-        oracle_prediction_error = compute_sample_mse(
-            oracle_subtrees, normalized, signal_coefficients
-        )
-        cv_hhalf = cv_sparse_selection(
-            y, transform / scales[:, None], subtrees, max(1, sample_size // 2)
-        )
-        # recalibrate the CV curve for comparison
-        cv_hhalf = cv_hhalf - cv_hhalf[i_star] + prediction_error[i_star]
-    else:
-        oracle_prediction_error = np.full(sizes.shape, np.nan)
-        cv_hhalf = np.full(sizes.shape, np.nan)
+    transform = fauht1d_from_refinement(x, np.eye(sample_size), splits)
+    _, oracle_subtrees = max_mass_subtree(
+        signal_coefficients**2, parents, sample_size - 1
+    )
+    oracle_prediction_error = compute_sample_mse(
+        oracle_subtrees, normalized, signal_coefficients
+    )
+    cv_hhalf = cv_sparse_selection(
+        y, transform / scales[:, None], subtrees, max(1, sample_size // 2)
+    )
+    # recalibrate the CV curve for comparison
+    cv_hhalf = cv_hhalf - cv_hhalf[i_star] + prediction_error[i_star]
 
     return Result(
         sim_x=x,

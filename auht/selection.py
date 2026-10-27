@@ -86,7 +86,6 @@ def bottom_up_mirror_correction(
     tree_builder: BottomUpTreeBuilder,
     *,
     q: float = 1.0,
-    contrast_merged: str = "highest",
     repetitions: int = 1,
     rng: np.random.Generator | None = None,
 ) -> np.ndarray:
@@ -101,9 +100,7 @@ def bottom_up_mirror_correction(
 
     for _ in range(repetitions):
         noise = rng.standard_normal(sample_size)
-        _, merged_trees, global_mean = tree_builder(
-            noise, q=q, contrast_merged=contrast_merged
-        )
+        _, merged_trees, global_mean = tree_builder(noise, q=q)
         residual_sse = _sse_curve(noise, merged_trees, global_mean)
         explained_mass = np.sum(noise**2) - residual_sse
         correction += (explained_mass - sizes) / sample_size
@@ -117,20 +114,12 @@ def bottom_up_selection(
     *,
     target: np.ndarray | None = None,
     q: float = 1.0,
-    contrast_merged: str = "highest",
     nleaveout: int | None = None,
     cross_validate: bool = True,
     mirror_repetitions: int = 1,
     rng: np.random.Generator | None = None,
 ) -> BottomUpSelection:
-    """Select bottom-up model size using CV and mirror-adjusted Cp/GCV.
-
-    The builder should be ``build_bottom_up_tree``. Models are the root-first
-    reconstructions with 1 through ``len(y) - 1`` constant pieces.
-    ``target``, when supplied, is used only for the oracle prediction-error
-    curve. By default CV uses half-sample folds; set ``cross_validate=False``
-    to skip it.
-    """
+    """Select bottom-up model size using CV and mirror-adjusted Cp/GCV."""
     y = np.asarray(y, dtype=float).reshape(-1)
     n = y.size
     if n < 2:
@@ -144,21 +133,16 @@ def bottom_up_selection(
     if cross_validate and nleaveout is None:
         nleaveout = max(1, n // 2)
 
-    _, merged_trees, global_mean = tree_builder(y, q=q, contrast_merged=contrast_merged)
+    _, merged_trees, global_mean = tree_builder(y, q=q)
     sizes = np.arange(1, n)
     residual_sse = _sse_curve(y, merged_trees, global_mean)
     prediction_error = residual_sse / n
-    oracle_prediction_error = (
-        np.full(sizes.shape, np.nan)
-        if target is None
-        else _sse_curve(target, merged_trees, global_mean) / n
-    )
+    oracle_prediction_error = _sse_curve(target, merged_trees, global_mean) / n
 
     mirror = bottom_up_mirror_correction(
         n,
         tree_builder,
         q=q,
-        contrast_merged=contrast_merged,
         repetitions=mirror_repetitions,
         rng=rng,
     )
