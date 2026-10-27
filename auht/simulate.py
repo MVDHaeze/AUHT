@@ -4,17 +4,17 @@ import numpy as np
 import time
 from .signal import generate_signal
 from .build_tree import build_bottom_up_tree
-from .utils.utils import compute_snr_db, compute_information_criteria
+from .utils import compute_snr_db
 from .selection import (
     bottom_up_selection,
     BottomUpSelection,
     max_mass_subtree,
-    sample_prediction_error,
     mirror_correction,
     cv_sparse_selection,
 )
 
 from .threshold import min_gcv_soft
+from .information_criteria import compute_information_criteria, compute_sample_mse
 from .transform import fauht1d, fauht1d_from_refinement, iauht1d
 
 
@@ -176,11 +176,9 @@ def _run_c2f(
     _, subtrees = max_mass_subtree(normalized**2, parents, samplesize - 1)
 
     # model selection criteria
-    training_error = sample_prediction_error(subtrees, normalized, normalized)
+    training_error = compute_sample_mse(subtrees, normalized, normalized)
     signal_coefficients = fauht1d_from_refinement(x, mu, splits) / scales
-    prediction_error = sample_prediction_error(
-        subtrees, normalized, signal_coefficients
-    )
+    prediction_error = compute_sample_mse(subtrees, normalized, signal_coefficients)
 
     # correct the df for the information spent locating the split positions
     mirror = mirror_correction(x, gamma, sizes, rng)
@@ -201,7 +199,7 @@ def _run_c2f(
         _, oracle_subtrees = max_mass_subtree(
             signal_coefficients**2, parents, samplesize - 1
         )
-        oracle_prediction_error = sample_prediction_error(
+        oracle_prediction_error = compute_sample_mse(
             oracle_subtrees, normalized, signal_coefficients
         )
         cv_hhalf = cv_sparse_selection(

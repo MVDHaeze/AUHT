@@ -1,12 +1,9 @@
 """Forward and inverse Adaptive Unbalanced Haar transforms."""
 
 from __future__ import annotations
-
 from bisect import bisect_left
-
 import numpy as np
-
-from .utils.utils import init_moments
+from .utils import init_moments
 
 
 def _as_rows(values: np.ndarray) -> tuple[np.ndarray, bool]:

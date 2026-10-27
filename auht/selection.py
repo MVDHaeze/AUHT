@@ -8,7 +8,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from .transform import bottom_up_sse_trace, fauht1d
-from .utils.utils import compute_information_criteria
+from .information_criteria import compute_information_criteria
 
 BottomUpTreeBuilder = Callable[..., tuple[dict, list[dict], float]]
 
@@ -283,21 +283,6 @@ def max_mass_subtree(
             remaining = remaining - used
     selected = np.ascontiguousarray((alloc > 0).T)
     return table[1 : max_nodes + 1], [np.flatnonzero(row) for row in selected]
-
-
-def sample_prediction_error(
-    subtrees: Iterable[np.ndarray], coefficients: np.ndarray, target: np.ndarray
-) -> np.ndarray:
-    """Compute identity-design prediction error for selected coefficients."""
-    coefficients = np.asarray(coefficients, dtype=float).reshape(-1)
-    target = np.asarray(target, dtype=float).reshape(-1)
-    errors = []
-    for subtree in subtrees:
-        fitted = np.zeros_like(coefficients)
-        active = np.asarray(subtree, dtype=int)
-        fitted[active] = coefficients[active]
-        errors.append(np.mean((target - fitted) ** 2))
-    return np.asarray(errors)
 
 
 def cv_sparse_selection(

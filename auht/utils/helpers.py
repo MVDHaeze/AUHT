@@ -31,11 +31,3 @@ def init_moments(x: np.ndarray) -> np.ndarray:
 def compute_snr_db(signal: np.ndarray, noise: np.ndarray) -> float:
     """Compute signal-to-noise ratio in decibels."""
     return 10.0 * np.log10(np.var(signal) / np.var(noise))
-
-
-def compute_information_criteria(training_error, sizes, nu, n):
-    """Mallows' Cp (naive and with adjusted df) and GCV, matching Threshlab MATLAB code."""
-    cpk = training_error + 2 * sizes / n - 1
-    gcvnu = training_error / (1 - nu / n) ** 2 - 1
-    cpnu = training_error + 2 * nu / n - 1
-    return cpk, gcvnu, cpnu
