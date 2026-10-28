@@ -2,11 +2,70 @@
 
 import numpy as np
 import math
+import heapq
 from .threshold import min_gcv_soft
 
 
 def forward_bottom_up_tree(signal, weights=None, q=1):
-    """Build a fine-to-coarse tree by merging adjacent signal segments."""
+    """Build a fine-to-coarse tree by greedily merging the adjacent pair with the
+    lowest contrast. O(n log n): a heap holds the candidate pairs and a doubly
+    linked list tracks the active segments (identified by their start index)."""
+    values = list(signal)
+    weights = list(np.ones(len(values)) if weights is None else np.asarray(weights))
+    _validate_build_inputs(values, weights, q)
+
+    n = len(values)
+    current = _make_leaf_nodes(
+        values, weights
+    )  # current[i]: active node starting at i, else None
+    nxt = list(range(1, n + 1))
+    nxt[-1] = -1  # start index of the next active segment (-1: none)
+    prv = list(range(-1, n - 1))  # start index of the previous active segment
+    version = [0] * n  # bumped whenever the node starting at i changes
+    heap = []
+
+    def push(i):
+        j = nxt[i]
+        if j != -1:
+            score = _get_contrast_score(current[i], current[j], q)
+            heapq.heappush(heap, (score, i, j, version[i], version[j]))
+
+    for i in range(n - 1):
+        push(i)
+
+    merged_trees = []
+    for _ in range(n - 1):
+        while True:  # lazy deletion: skip entries whose pair no longer exists
+            score, i, j, vi, vj = heapq.heappop(heap)
+            if (
+                current[i] is not None
+                and current[j] is not None
+                and nxt[i] == j
+                and version[i] == vi
+                and version[j] == vj
+            ):
+                break
+        node = _merge_pair(current[i], current[j], score)
+        merged_trees.append(node)
+        current[i], current[j] = node, None
+        version[i] += 1
+        nxt[i] = nxt[j]
+        if nxt[j] != -1:
+            prv[nxt[j]] = i
+        push(i)  # new pair: (merged node, right neighbour)
+        if prv[i] != -1:
+            push(prv[i])  # new pair: (left neighbour, merged node)
+
+    root = current[0]
+    return root, merged_trees, root["mean"]
+
+
+def forward_bottom_up_tree_old(signal, weights=None, q=1):
+    """[DEPRECATED] Build a fine-to-coarse tree by merging adjacent signal segments.
+
+    This function is kept for backward compatibility and reference purposes.
+    Prefer using `forward_bottom_up_tree` for improved performance and maintainability.
+    """
     values = list(signal)
     weights = list(np.ones(len(values)) if weights is None else weights)
     _validate_build_inputs(values, weights, q)
@@ -28,9 +87,8 @@ def forward_bottom_up_tree(signal, weights=None, q=1):
         merged_trees.append(
             tree_node
         )  # keep track of the merged nodes for later analysis
-        active_node[best_index : best_index + 2] = [
-            tree_node
-        ]  # replace the two merged nodes with the new node in the active_node list
+        # Replace the two merged nodes with their parent node in the active_node list
+        active_node[best_index : best_index + 2] = [tree_node]
 
     global_weighted_mean = active_node[0][
         "mean"
@@ -38,17 +96,12 @@ def forward_bottom_up_tree(signal, weights=None, q=1):
     return active_node[0], merged_trees, global_weighted_mean
 
 
-def _get_contrast_score(
-    left: dict, right: dict, q: int = 1, wavelet: str = "Haar"
-) -> float:
-    """Compute the contrast score for merging two adjacent nodes based on the specified wavelet type. By default, the Haar wavelet is used."""
-    if wavelet == "Haar":
-        wl = left["weight"]
-        wr = right["weight"]
-        contrast = (right["mean"] - left["mean"]) / (1 / wr + 1 / wl) ** (q / 2)
-        return abs(contrast)
-    else:
-        raise ValueError("unsupported wavelet")
+def _get_contrast_score(left: dict, right: dict, q: int = 1) -> float:
+    """Compute the contrast score for merging two adjacent nodes using the Haar wavelet."""
+    wl = left["weight"]
+    wr = right["weight"]
+    contrast = (right["mean"] - left["mean"]) / (1 / wr + 1 / wl) ** (q / 2)
+    return abs(contrast)
 
 
 def _validate_build_inputs(

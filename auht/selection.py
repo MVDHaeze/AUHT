@@ -36,7 +36,7 @@ class BottomUpSelection:
 def _sse_curve(
     signal: np.ndarray, merged_trees: list[dict], global_mean: float
 ) -> np.ndarray:
-    """Residual SSE of the root-first models with 1 to n - 1 pieces."""
+    """SSE of the root-first models with 1 to n - 1 pieces."""
     return np.r_[
         np.sum((signal - global_mean) ** 2),
         list(bottom_up_sse_trace(merged_trees, global_mean, signal)),
@@ -116,11 +116,12 @@ def bottom_up_selection(
     q: float = 1.0,
     nleaveout: int | None = None,
     cross_validate: bool = True,
-    mirror_repetitions: int = 1,
+    mirror_repetitions: int = 10,
     rng: np.random.Generator | None = None,
 ) -> BottomUpSelection:
     """Select bottom-up model size using CV and mirror-adjusted Cp/GCV."""
     y = np.asarray(y, dtype=float).reshape(-1)
+
     n = y.size
     if n < 2:
         raise ValueError("y must contain at least two observations")
@@ -135,8 +136,8 @@ def bottom_up_selection(
 
     _, merged_trees, global_mean = tree_builder(y, q=q)
     sizes = np.arange(1, n)
-    residual_sse = _sse_curve(y, merged_trees, global_mean)
-    prediction_error = residual_sse / n
+    sse = _sse_curve(y, merged_trees, global_mean)
+    prediction_error = sse / n
     oracle_prediction_error = _sse_curve(target, merged_trees, global_mean) / n
 
     mirror = bottom_up_mirror_correction(
@@ -157,7 +158,11 @@ def bottom_up_selection(
 
     # The hierarchy is a complete binary tree, expanded in root-first order.
     i_cp = int(np.argmin(cpnu))
-    i_gcv = int(np.argmin(gcvnu))
+    max_df_fraction = 0.5
+    admissible = nu < max_df_fraction * n
+    i_gcv = (
+        int(np.argmin(np.where(admissible, gcvnu, np.inf))) if admissible.any() else 0
+    )
     i_cv = int(np.argmin(cv)) if cross_validate else None
     selected_fit = np.full(n, global_mean)
     for node in reversed(merged_trees[n - 1 - i_cp :]):

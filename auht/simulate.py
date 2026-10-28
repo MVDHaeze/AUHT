@@ -81,7 +81,7 @@ def run(
     diagnostics: bool = True,
     n_knots: int = 17,
     q: float = 1.0,
-    mirror_repetitions: int = 1,
+    mirror_repetitions: int = 10,
     method: str = "f2c",
     noise_type: str = "gaussian",
 ) -> Result:
@@ -111,7 +111,7 @@ def run(
             rng=rng,
         )
     else:
-        data = _run_c2f(**base, gamma=gamma, diagnostics=diagnostics, rng=rng)
+        data = _run_c2f(**base, gamma=gamma, rng=rng)
 
     print(f"Execution time: {time.perf_counter() - start_time:.3f} seconds", flush=True)
     return data
@@ -180,7 +180,6 @@ def _run_c2f(
     sample_size,
     method,
     gamma,
-    diagnostics,
     rng,
 ) -> Result:
     coefficients, splits, parents, scales = fauht1d(x, y, gamma, return_scales=True)
