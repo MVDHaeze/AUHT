@@ -2,7 +2,7 @@ from collections.abc import Iterable
 import numpy as np
 
 
-def compute_sample_mse(
+def compute_mse_on_sample_s(
     subtrees: Iterable[np.ndarray],
     coefficients: np.ndarray,
     target: np.ndarray,
@@ -19,11 +19,11 @@ def compute_sample_mse(
     return np.asarray(errors)
 
 
-def compute_information_criteria(sample_mse: np.ndarray, sizes, nu, n, noise=1):
+def compute_information_criteria(
+    sse: np.ndarray, kappas: np.ndarray, nu: np.ndarray, n: int, stdev: float = 1
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Mallows' Cp (naive and with adjusted df) and GCV, matching Threshlab MATLAB code and using MSE"""
-    cpk = sample_mse + 2 * sizes / n * noise - noise  # Naive Cp
-    gcvnu = (
-        sample_mse / (1 - nu / n) ** 2 - noise
-    )  # noise (=1) is used to adjust the graph
-    cpnu = sample_mse + 2 * nu / n * noise - noise  # adjusted Cp (lambda)
+    cpk = sse / n + 2 * kappas / n * stdev**2 - stdev**2  # Naive Cp
+    gcvnu = (sse / n) / ((1 - nu / n) ** 2)
+    cpnu = sse / n + 2 * nu / n * stdev**2 - stdev**2  # adjusted Cp (lambda)
     return cpk, gcvnu, cpnu

@@ -15,7 +15,7 @@ from .selection import (
 )
 
 from .threshold import min_gcv_soft
-from .information_criteria import compute_information_criteria, compute_sample_mse
+from .information_criteria import compute_information_criteria, compute_mse_on_sample_s
 from .transform import fauht1d, fauht1d_from_refinement, iauht1d
 
 
@@ -27,7 +27,7 @@ class Result:
     sim_x: np.ndarray  # the input signal
     sim_mu: np.ndarray  # the true underlying signal
     sim_y: np.ndarray  # the observed signal (input signal with noise)
-    sim_sample_size: int  # the size of the sample simulated :)
+    sim_n: int  # the size of the sample simulated :)
     sim_y_thresholded: (
         np.ndarray
     )  # the thresholded signal after applying the AUHT method
@@ -35,8 +35,8 @@ class Result:
     sim_method: str  # the method used for the simulation
 
     # REGRESSION TREES
-    rt_tree: np.ndarray  # the constructed tree
-    rt_sizes: np.ndarray  # the sizes of the nodes in the tree
+    rt_final_tree: np.ndarray  # the constructed tree
+    rt_sizes_kappa: np.ndarray  # the sizes of the nodes in the tree
     rt_cpk: np.ndarray  # the mallows' Cp statistic for each node
     rt_nu: np.ndarray  # the degrees of freedom for each node
     rt_gcvnu: (
@@ -47,8 +47,9 @@ class Result:
         np.ndarray
     )  # the cross-validation half-sample degrees of freedom for each node
 
-    mse_training: np.ndarray  # the prediction error for each node
-    mse_oracle: np.ndarray  # the oracle prediction error
+    pe_on_s: np.ndarray  # the prediction error for each node
+    pe_sse: np.ndarray
+    pe_on_oracle: np.ndarray  # the oracle prediction error
 
     selected_i_star: int  # the index of the selected node based on the prediction error
     selected_i_cp: (
@@ -75,7 +76,7 @@ class Result:
 
 
 def run(
-    sample_size: int = 3000,
+    n: int = 3000,
     gamma: float = 2.0,
     seed: int = 0,
     diagnostics: bool = True,
@@ -90,17 +91,15 @@ def run(
         raise ValueError("method should be 'f2c' or 'c2f'")
 
     print(
-        f"Running {method} AUHT denoising with samplesize={sample_size}, "
+        f"Running {method} AUHT denoising with samplesize={n}, "
         f"gamma={gamma}, knots={n_knots}, seed={seed} and {noise_type} noise",
         flush=True,
     )
     start_time = time.perf_counter()
 
     rng = np.random.default_rng(seed)
-    x, mu, y = generate_signal(
-        sample_size, seed, n_knots, rng=rng, noise_type=noise_type
-    )
-    base = dict(x=x, mu=mu, y=y, sample_size=sample_size, method=method)
+    x, mu, y = generate_signal(n, seed, n_knots, rng=rng, noise_type=noise_type)
+    base = dict(x=x, mu=mu, y=y, n=n, method=method)
 
     if method == "f2c":
         data = _run_f2c(
@@ -122,7 +121,7 @@ def _run_f2c(
     x,
     mu,
     y,
-    sample_size,
+    n,
     method,
     q,
     mirror_repetitions,
@@ -150,13 +149,14 @@ def _run_f2c(
         sim_x=x,
         sim_mu=mu,
         sim_y=y,
-        sim_sample_size=sample_size,
+        sim_n=n,
         sim_method=method,
         sim_y_thresholded=selected_fit,
-        rt_tree=selected_fit,
-        rt_sizes=selection.sizes,
-        mse_training=selection.prediction_error,
-        mse_oracle=oracle_prediction_error,
+        rt_final_tree=selected_fit,
+        rt_sizes_kappa=selection.sizes,
+        pe_on_s=selection.prediction_error,
+        pe_on_oracle=oracle_prediction_error,
+        pe_sse=selection.prediction_error,
         rt_cpk=selection.cpk,
         rt_nu=selection.nu,
         rt_gcvnu=selection.gcvnu,
@@ -177,68 +177,71 @@ def _run_c2f(
     x,
     mu,
     y,
-    sample_size,
+    n,
     method,
     gamma,
     rng,
+    stdev=1,
 ) -> Result:
+    ### Variance estimation ###
     coefficients, splits, parents, scales = fauht1d(x, y, gamma, return_scales=True)
     scales[scales < np.finfo(float).eps] = 1.0
     normalized = coefficients / scales
     normalized_thresholded, _ = min_gcv_soft(normalized)
-    thresholded = iauht1d(x, normalized_thresholded * scales, splits)
+    y_thresholded = iauht1d(x, normalized_thresholded * scales, splits)
 
-    sizes = np.arange(1, sample_size)
-    _, subtrees = max_mass_subtree(normalized**2, parents, sample_size - 1)
+    ### Tree structured selection ####
+    kappas = np.arange(1, n)
+
+    _, subtrees = max_mass_subtree(normalized**2, parents, n - 1)
 
     # model selection criteria
-    training_error = compute_sample_mse(subtrees, normalized, normalized)
+
     signal_coefficients = fauht1d_from_refinement(x, mu, splits) / scales
-    prediction_error = compute_sample_mse(subtrees, normalized, signal_coefficients)
+
+    sse = compute_mse_on_sample_s(subtrees, normalized, normalized) * n
+    pe_on_s = compute_mse_on_sample_s(subtrees, normalized, signal_coefficients)
 
     # correct the df for the information spent locating the split positions
-    mirror = mirror_correction(x, gamma, sizes, rng)
-    nu = sizes + mirror * sample_size
-    cpk, gcvnu, cpnu = compute_information_criteria(
-        training_error, sizes, nu, sample_size
-    )
+    mhat = mirror_correction(x, gamma, kappas, rng)
+    nu = kappas + mhat / stdev**2 * n
+    cpk, gcvnu, cpnu = compute_information_criteria(sse, kappas, nu, n)
 
     # minimizes the true prediction error
-    i_star = int(np.argmin(prediction_error))
+    i_star = int(np.argmin(pe_on_s))
     i_cp = int(np.argmin(cpnu))  # Mallows Cp selection
 
     selected_coefficients = np.zeros_like(coefficients)
     selected_coefficients[subtrees[i_cp]] = coefficients[subtrees[i_cp]]
     tree = iauht1d(x, selected_coefficients, splits)
 
-    transform = fauht1d_from_refinement(x, np.eye(sample_size), splits)
-    _, oracle_subtrees = max_mass_subtree(
-        signal_coefficients**2, parents, sample_size - 1
-    )
-    oracle_prediction_error = compute_sample_mse(
+    transform = fauht1d_from_refinement(x, np.eye(n), splits)
+    _, oracle_subtrees = max_mass_subtree(signal_coefficients**2, parents, n - 1)
+    pe_on_oracle = compute_mse_on_sample_s(
         oracle_subtrees, normalized, signal_coefficients
     )
     cv_hhalf = cv_sparse_selection(
-        y, transform / scales[:, None], subtrees, max(1, sample_size // 2)
+        y, transform / scales[:, None], subtrees, max(1, n // 2)
     )
     # recalibrate the CV curve for comparison
-    cv_hhalf = cv_hhalf - cv_hhalf[i_star] + prediction_error[i_star]
+    cv_hhalf = cv_hhalf - cv_hhalf[i_star] + pe_on_s[i_star]
 
     return Result(
         sim_x=x,
         sim_mu=mu,
         sim_y=y,
-        sim_sample_size=sample_size,
+        sim_n=n,
         sim_method=method,
-        sim_y_thresholded=thresholded,
-        rt_tree=tree,
+        sim_y_thresholded=y_thresholded,
+        rt_final_tree=tree,
         inverse_coefficients=normalized_thresholded * scales,
         sim_knots_position=splits,
         rt_parents=parents,
         selected_subtree=subtrees[i_cp],
-        rt_sizes=sizes,
-        mse_training=prediction_error,
-        mse_oracle=oracle_prediction_error,
+        rt_sizes_kappa=kappas,
+        pe_on_s=pe_on_s,
+        pe_sse=sse,
+        pe_on_oracle=pe_on_oracle,
         rt_cpk=cpk,
         rt_nu=nu,
         rt_gcvnu=gcvnu,
@@ -248,6 +251,6 @@ def _run_c2f(
         selected_i_cp=i_cp,
         selected_size=int(len(subtrees[i_cp])),
         snr_input=compute_snr_db(mu, y - mu),
-        snr_thresholded=compute_snr_db(mu, thresholded - mu),
+        snr_thresholded=compute_snr_db(mu, y_thresholded - mu),
         snr_tree=compute_snr_db(mu, tree - mu),
     )
