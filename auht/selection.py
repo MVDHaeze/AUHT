@@ -9,8 +9,7 @@ import numpy as np
 
 from .transform import bottom_up_sse_trace, fauht1d
 from .information_criteria import compute_information_criteria
-
-BottomUpTreeBuilder = Callable[..., tuple[dict, list[dict], float]]
+from .build_tree import forward_bottom_up_tree
 
 
 @dataclass
@@ -19,7 +18,7 @@ class BottomUpSelection:
 
     sizes: np.ndarray
     prediction_error: np.ndarray
-    oracle_prediction_error: np.ndarray
+    sse_on_oracle: np.ndarray
     mirror_correction: np.ndarray
     nu: np.ndarray
     cpk: np.ndarray
@@ -38,7 +37,7 @@ def _sse_curve(
 ) -> np.ndarray:
     """SSE of the root-first models with 1 to n - 1 pieces."""
     return np.r_[
-        np.mean((signal - global_mean) ** 2),
+        np.sum((signal - global_mean) ** 2),
         list(bottom_up_sse_trace(merged_trees, global_mean, signal)),
     ][: signal.size - 1]
 
@@ -82,41 +81,35 @@ def _bottom_up_cv(
 
 
 def bottom_up_mirror_correction(
-    sample_size: int,
-    tree_builder: BottomUpTreeBuilder,
+    n: int,
+    tree_data: tuple,
     *,
     q: float = 1.0,
-    repetitions: int = 1,
     rng: np.random.Generator | None = None,
 ) -> np.ndarray:
-    """Estimate bottom-up model-size mirror corrections from standard normal noise."""
-    if sample_size < 2:
-        raise ValueError("sample_size must be at least 2")
-    if repetitions < 1:
-        raise ValueError("repetitions must be at least 1")
+    """Estimate bottom-up model-size mirror corrections with one Monte Carlo draw"""
     rng = np.random.default_rng() if rng is None else rng
-    sizes = np.arange(1, sample_size)
-    correction = np.zeros(sample_size - 1)
+    kappas = np.arange(1, n)
 
-    for _ in range(repetitions):
-        noise = rng.standard_normal(sample_size)
-        _, merged_trees, global_mean = tree_builder(noise, q=q)
-        residual_sse = _sse_curve(noise, merged_trees, global_mean)
-        explained_mass = np.sum(noise**2) - residual_sse
-        correction += (explained_mass - sizes) / sample_size
+    correction = np.zeros(n - 1)
 
-    return correction / repetitions
+    noise = rng.standard_normal(n)
+    _, noise_trees, noise_mean = forward_bottom_up_tree(
+        noise
+    )  # tree built on the noise
+    residual_sse = _sse_curve(noise, noise_trees, noise_mean)
+    explained_mass = np.sum(noise**2) - residual_sse
+    correction = (explained_mass - kappas) / n
+
+    return correction
 
 
 def bottom_up_selection(
     y: np.ndarray,
-    tree_builder: BottomUpTreeBuilder,
+    tree_data: tuple,
     *,
     target: np.ndarray | None = None,
     q: float = 1.0,
-    nleaveout: int | None = None,
-    cross_validate: bool = True,
-    mirror_repetitions: int = 10,
     rng: np.random.Generator | None = None,
 ) -> BottomUpSelection:
     """Select bottom-up model size using CV and mirror-adjusted Cp/GCV."""
@@ -129,32 +122,22 @@ def bottom_up_selection(
         target = np.asarray(target, dtype=float).reshape(-1)
         if target.size != n:
             raise ValueError("target and y must have the same length")
-    if nleaveout is not None and not 1 <= nleaveout <= n:
-        raise ValueError("nleaveout must be between 1 and len(y)")
-    if cross_validate and nleaveout is None:
-        nleaveout = max(1, n // 2)
 
-    _, merged_trees, global_mean = tree_builder(y, q=q)
-    sizes = np.arange(1, n)
+    root, merged_trees, global_mean = tree_data
+    kappas = np.arange(1, n)
     sse = _sse_curve(y, merged_trees, global_mean)
-    prediction_error = sse / n
-    oracle_prediction_error = _sse_curve(target, merged_trees, global_mean) / n
+    sse_on_oracle = _sse_curve(target, merged_trees, global_mean)
 
     mirror = bottom_up_mirror_correction(
         n,
-        tree_builder,
+        tree_data,
         q=q,
-        repetitions=mirror_repetitions,
         rng=rng,
     )
-    nu = sizes + mirror * n
-    cpk, gcvnu, cpnu = compute_information_criteria(prediction_error, sizes, nu, n)
-
-    cv = (
-        _bottom_up_cv(y, merged_trees, nleaveout)
-        if cross_validate
-        else np.full(n - 1, np.nan)
-    )
+    nu = kappas + mirror * n
+    cpk, gcvnu, cpnu = compute_information_criteria(sse, kappas, nu, n)
+    nleaveout = max(1, n // 2)
+    cv = _bottom_up_cv(y, merged_trees, nleaveout)
 
     # The hierarchy is a complete binary tree, expanded in root-first order.
     i_cp = int(np.argmin(cpnu))
@@ -163,16 +146,16 @@ def bottom_up_selection(
     i_gcv = (
         int(np.argmin(np.where(admissible, gcvnu, np.inf))) if admissible.any() else 0
     )
-    i_cv = int(np.argmin(cv)) if cross_validate else None
+    i_cv = int(np.argmin(cv))
     selected_fit = np.full(n, global_mean)
     for node in reversed(merged_trees[n - 1 - i_cp :]):
         for child in (node["left"], node["right"]):
             selected_fit[child["start"] : child["end"]] = child["mean"]
 
     return BottomUpSelection(
-        sizes=sizes,
-        prediction_error=prediction_error,
-        oracle_prediction_error=oracle_prediction_error,
+        sizes=kappas,
+        prediction_error=sse / n,
+        sse_on_oracle=sse_on_oracle,
         mirror_correction=mirror,
         nu=nu,
         cpk=cpk,
@@ -182,7 +165,7 @@ def bottom_up_selection(
         i_cp=i_cp,
         i_gcv=i_gcv,
         i_cv=i_cv,
-        selected_size=int(sizes[i_cp]),
+        selected_size=int(kappas[i_cp]),
         selected_fit=selected_fit,
     )
 
@@ -322,12 +305,14 @@ def cv_sparse_selection(
 
 
 def mirror_correction(
-    x: np.ndarray, gamma: float, sizes: np.ndarray, rng: np.random.Generator
+    x: np.ndarray, gamma: float, kappas: np.ndarray, rng: np.random.Generator
 ) -> np.ndarray:
     """Estimate the AUHT mirror correction with one Monte Carlo draw."""
     z = rng.standard_normal(len(x))
+    kappas = np.asarray(kappas, dtype=int)
+
     coefficients, _, parents, scale = fauht1d(x, z, gamma, return_scales=True)
     normalized = coefficients / np.where(scale > np.finfo(float).eps, scale, 1.0)
-    sizes = np.asarray(sizes, dtype=int)
-    masses = max_mass_values(normalized**2, parents, int(np.max(sizes)))
-    return (masses[sizes - 1] - sizes) / len(x)
+
+    masses = max_mass_values(normalized**2, parents, int(np.max(kappas)))
+    return (masses[kappas - 1] - kappas) / len(x)

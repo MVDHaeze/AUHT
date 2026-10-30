@@ -60,7 +60,7 @@ class Result:
     snr_input: float  # the signal-to-noise ratio of the input signal
     snr_thresholded: float  # the signal-to-noise ratio of the thresholded signal
     snr_tree: float  # the signal-to-noise ratio of the tree signal
-
+    debug: None
     inverse_coefficients: np.ndarray | None = (
         None  # the inverse coefficients of the AUHT transform
     )
@@ -79,10 +79,8 @@ def run(
     n: int = 3000,
     gamma: float = 2.0,
     seed: int = 0,
-    diagnostics: bool = True,
     n_knots: int = 17,
     q: float = 1.0,
-    mirror_repetitions: int = 10,
     method: str = "f2c",
     noise_type: str = "gaussian",
 ) -> Result:
@@ -105,8 +103,6 @@ def run(
         data = _run_f2c(
             **base,
             q=q,
-            mirror_repetitions=mirror_repetitions,
-            diagnostics=diagnostics,
             rng=rng,
         )
     else:
@@ -124,25 +120,25 @@ def _run_f2c(
     n,
     method,
     q,
-    mirror_repetitions,
-    diagnostics,
     rng,
 ) -> Result:
+
+    kappas = np.arange(1, n)
+    root, merged_trees, global_mean = forward_bottom_up_tree(y)
+    trees_data = (root, merged_trees, global_mean)
+
     selection = bottom_up_selection(
         y,
-        tree_builder=forward_bottom_up_tree,
-        target=mu if diagnostics else None,
+        tree_data=trees_data,
+        target=mu,
         q=q,
-        cross_validate=diagnostics,
-        mirror_repetitions=mirror_repetitions,
         rng=rng,
     )
-    oracle_prediction_error = selection.oracle_prediction_error
-    i_star = int(
-        np.argmin(
-            oracle_prediction_error if diagnostics else selection.prediction_error
-        )
-    )
+
+    mse_on_oracle = selection.sse_on_oracle / n
+    i_star = int(np.argmin(mse_on_oracle))  # should be pe_on_s
+    i_cp = selection.i_cp
+
     selected_fit = selection.selected_fit
 
     return Result(
@@ -155,7 +151,7 @@ def _run_f2c(
         rt_final_tree=selected_fit,
         rt_sizes_kappa=selection.sizes,
         pe_on_s=selection.prediction_error,
-        pe_on_oracle=oracle_prediction_error,
+        pe_on_oracle=mse_on_oracle,
         pe_sse=selection.prediction_error,
         rt_cpk=selection.cpk,
         rt_nu=selection.nu,
@@ -164,11 +160,12 @@ def _run_f2c(
         rt_cv_hhalf=selection.cv,
         selected_i_star=i_star,
         selected_i_cp=selection.i_cp,
-        selected_size=selection.selected_size,
+        selected_size=int(selection.selected_size),
         bottom_up_selection=selection,
         snr_input=compute_snr_db(mu, y - mu),
         snr_thresholded=compute_snr_db(mu, selected_fit - mu),
         snr_tree=compute_snr_db(mu, selected_fit - mu),
+        debug=merged_trees,
     )
 
 
@@ -253,4 +250,5 @@ def _run_c2f(
         snr_input=compute_snr_db(mu, y - mu),
         snr_thresholded=compute_snr_db(mu, y_thresholded - mu),
         snr_tree=compute_snr_db(mu, tree - mu),
+        debug=subtrees,
     )

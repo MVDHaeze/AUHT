@@ -7,3 +7,4 @@ auht.egg-info/
 Matlab Legacy/
 **/__pycache__/**
 PDF/
+debug.py
