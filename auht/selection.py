@@ -38,7 +38,7 @@ def _sse_curve(
 ) -> np.ndarray:
     """SSE of the root-first models with 1 to n - 1 pieces."""
     return np.r_[
-        np.sum((signal - global_mean) ** 2),
+        np.mean((signal - global_mean) ** 2),
         list(bottom_up_sse_trace(merged_trees, global_mean, signal)),
     ][: signal.size - 1]
 
