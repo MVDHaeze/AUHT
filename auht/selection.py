@@ -80,28 +80,48 @@ def _bottom_up_cv(
     return errors[:-1] / n
 
 
-def bottom_up_mirror_correction(
-    n: int,
-    tree_data: tuple,
-    *,
-    q: float = 1.0,
-    rng: np.random.Generator | None = None,
+def mirror_correction(
+    x: np.ndarray,
+    gamma: float,
+    kappas: np.ndarray,
+    rng: np.random.Generator,
+    method: str = "c2f",
+    mc_n_draws: int = 1,
 ) -> np.ndarray:
-    """Estimate bottom-up model-size mirror corrections with one Monte Carlo draw"""
-    rng = np.random.default_rng() if rng is None else rng
-    kappas = np.arange(1, n)
+    """AUHT mirror correction (null / pure-noise draws), averaged over n_draws.
 
-    correction = np.zeros(n - 1)
+    method="c2f": top-down, tree built by fauht1d on the noise, best-subtree mass.
+    method="f2c": bottom-up, tree built by forward_bottom_up_tree on the noise,
+                  mass = n*mean^2 + cumulative sum of squared Haar coefs (root-first).
+    Returns (mass - kappas) / n, so that nu = kappas + correction * n.
+    """
+    if method not in ("f2c", "c2f"):
+        raise ValueError("method should be 'f2c' or 'c2f'")
 
-    noise = rng.standard_normal(n)
-    _, noise_trees, noise_mean = forward_bottom_up_tree(
-        noise
-    )  # tree built on the noise
-    residual_sse = _sse_curve(noise, noise_trees, noise_mean)
-    explained_mass = np.sum(noise**2) - residual_sse
-    correction = (explained_mass - kappas) / n
+    n = len(x)
+    kappas = np.asarray(kappas, dtype=int)
+    masses = np.zeros(len(kappas))
 
-    return correction
+    for _ in range(mc_n_draws):
+        z = rng.standard_normal(n)
+
+        if method == "c2f":
+            coefficients, _, parents, scale = fauht1d(x, z, gamma, return_scales=True)
+            normalized = coefficients / np.where(
+                scale > np.finfo(float).eps, scale, 1.0
+            )
+            draw = max_mass_values(normalized**2, parents, int(np.max(kappas)))
+
+        else:  # f2c
+            _, trees, gmean = forward_bottom_up_tree(z)
+            coef2 = np.array([nd["coef"] ** 2 for nd in reversed(trees)])  # root-first
+            draw = (
+                n * gmean**2 + np.r_[0.0, np.cumsum(coef2)]
+            )  # index i <-> kappa = i + 1
+
+        masses += draw[kappas - 1]
+
+    return (masses / mc_n_draws - kappas) / n
 
 
 def bottom_up_selection(
@@ -128,11 +148,8 @@ def bottom_up_selection(
     sse = _sse_curve(y, merged_trees, global_mean)
     sse_on_oracle = _sse_curve(target, merged_trees, global_mean)
 
-    mirror = bottom_up_mirror_correction(
-        n,
-        tree_data,
-        q=q,
-        rng=rng,
+    mirror = mirror_correction(
+        y, gamma=None, kappas=kappas, rng=rng, method="f2c", mc_n_draws=20
     )
     nu = kappas + mirror * n
     cpk, gcvnu, cpnu = compute_information_criteria(sse, kappas, nu, n)
@@ -302,17 +319,3 @@ def cv_sparse_selection(
         current = chosen
         errors[index] = np.mean((prediction - y) ** 2)
     return errors
-
-
-def mirror_correction(
-    x: np.ndarray, gamma: float, kappas: np.ndarray, rng: np.random.Generator
-) -> np.ndarray:
-    """Estimate the AUHT mirror correction with one Monte Carlo draw."""
-    z = rng.standard_normal(len(x))
-    kappas = np.asarray(kappas, dtype=int)
-
-    coefficients, _, parents, scale = fauht1d(x, z, gamma, return_scales=True)
-    normalized = coefficients / np.where(scale > np.finfo(float).eps, scale, 1.0)
-
-    masses = max_mass_values(normalized**2, parents, int(np.max(kappas)))
-    return (masses[kappas - 1] - kappas) / len(x)

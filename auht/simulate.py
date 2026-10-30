@@ -200,7 +200,7 @@ def _run_c2f(
     pe_on_s = compute_mse_on_sample_s(subtrees, normalized, signal_coefficients)
 
     # correct the df for the information spent locating the split positions
-    mhat = mirror_correction(x, gamma, kappas, rng)
+    mhat = mirror_correction(x, gamma, kappas, rng, method=method, mc_n_draws=20)
     nu = kappas + mhat / stdev**2 * n
     cpk, gcvnu, cpnu = compute_information_criteria(sse, kappas, nu, n)
 
