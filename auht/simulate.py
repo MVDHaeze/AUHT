@@ -80,7 +80,6 @@ def run(
     gamma: float = 2.0,
     seed: int = 0,
     n_knots: int = 17,
-    q: float = 1.0,
     method: str = "f2c",
     noise_type: str = "gaussian",
 ) -> Result:
@@ -102,7 +101,6 @@ def run(
     if method == "f2c":
         data = _run_f2c(
             **base,
-            q=q,
             rng=rng,
         )
     else:
@@ -119,7 +117,6 @@ def _run_f2c(
     y,
     n,
     method,
-    q,
     rng,
 ) -> Result:
 
@@ -131,11 +128,10 @@ def _run_f2c(
         y,
         tree_data=trees_data,
         target=mu,
-        q=q,
         rng=rng,
     )
 
-    mse_on_oracle = selection.sse_on_oracle / n
+    mse_on_oracle = selection.sse_on_oracle
     i_star = int(np.argmin(mse_on_oracle))  # should be pe_on_s
     i_cp = selection.i_cp
 
@@ -190,14 +186,21 @@ def _run_c2f(
     ### Tree structured selection ####
     kappas = np.arange(1, n)
 
-    _, subtrees = max_mass_subtree(normalized**2, parents, n - 1)
+    _, training_subtrees = max_mass_subtree(normalized**2, parents, n - 1)
 
     # model selection criteria
 
     signal_coefficients = fauht1d_from_refinement(x, mu, splits) / scales
 
-    sse = compute_mse_on_sample_s(subtrees, normalized, normalized) * n
-    pe_on_s = compute_mse_on_sample_s(subtrees, normalized, signal_coefficients)
+    sse = (
+        compute_mse_on_sample_s(
+            subtrees=training_subtrees, coefficients=normalized, target=normalized
+        )
+        * n
+    )
+    pe_on_s = compute_mse_on_sample_s(
+        subtrees=training_subtrees, coefficients=normalized, target=signal_coefficients
+    )
 
     # correct the df for the information spent locating the split positions
     mhat = mirror_correction(x, gamma, kappas, rng, method=method, mc_n_draws=20)
@@ -209,16 +212,18 @@ def _run_c2f(
     i_cp = int(np.argmin(cpnu))  # Mallows Cp selection
 
     selected_coefficients = np.zeros_like(coefficients)
-    selected_coefficients[subtrees[i_cp]] = coefficients[subtrees[i_cp]]
+    selected_coefficients[training_subtrees[i_cp]] = coefficients[
+        training_subtrees[i_cp]
+    ]
     tree = iauht1d(x, selected_coefficients, splits)
 
     transform = fauht1d_from_refinement(x, np.eye(n), splits)
     _, oracle_subtrees = max_mass_subtree(signal_coefficients**2, parents, n - 1)
     pe_on_oracle = compute_mse_on_sample_s(
-        oracle_subtrees, normalized, signal_coefficients
+        subtrees=oracle_subtrees, coefficients=normalized, target=signal_coefficients
     )
     cv_hhalf = cv_sparse_selection(
-        y, transform / scales[:, None], subtrees, max(1, n // 2)
+        y, transform / scales[:, None], training_subtrees, max(1, n // 2)
     )
     # recalibrate the CV curve for comparison
     cv_hhalf = cv_hhalf - cv_hhalf[i_star] + pe_on_s[i_star]
@@ -234,7 +239,7 @@ def _run_c2f(
         inverse_coefficients=normalized_thresholded * scales,
         sim_knots_position=splits,
         rt_parents=parents,
-        selected_subtree=subtrees[i_cp],
+        selected_subtree=training_subtrees[i_cp],
         rt_sizes_kappa=kappas,
         pe_on_s=pe_on_s,
         pe_sse=sse,
@@ -246,9 +251,9 @@ def _run_c2f(
         rt_cv_hhalf=cv_hhalf,
         selected_i_star=i_star,
         selected_i_cp=i_cp,
-        selected_size=int(len(subtrees[i_cp])),
+        selected_size=int(len(training_subtrees[i_cp])),
         snr_input=compute_snr_db(mu, y - mu),
         snr_thresholded=compute_snr_db(mu, y_thresholded - mu),
         snr_tree=compute_snr_db(mu, tree - mu),
-        debug=subtrees,
+        debug=training_subtrees,
     )

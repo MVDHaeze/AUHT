@@ -3,20 +3,29 @@ import numpy as np
 
 
 def compute_mse_on_sample_s(
-    subtrees: Iterable[np.ndarray],
     coefficients: np.ndarray,
     target: np.ndarray,
+    subtrees: Iterable[np.ndarray] | None = None,
+    normalize: bool = True,
 ) -> np.ndarray:
-    """Compute the MSE for each subtrees"""
-    coefficients = np.asarray(coefficients, dtype=float).reshape(-1)
-    target = np.asarray(target, dtype=float).reshape(-1)
-    errors = []
-    for subtree in subtrees:
-        fitted = np.zeros_like(coefficients)
-        active = np.asarray(subtree, dtype=int)
-        fitted[active] = coefficients[active]
-        errors.append(np.mean((target - fitted) ** 2))
-    return np.asarray(errors)
+    """Return eaither the MSE (normalized=True) or the SSE (normalized=False) of every subsetted model, in the orthonormal coefficient domain.
+    subtrees=None : nested models, coefficient j added at step j (bottom-up, root-first)
+    subtrees=list : index arrays into the coefficient vector (top-down)
+    """
+    coef = np.asarray(coefficients, dtype=float).reshape(-1)
+    truth = np.asarray(target, dtype=float).reshape(-1)
+
+    gain = 2 * coef * truth - coef**2  # SSE reduction from including coef j
+    total = np.sum(truth**2)
+
+    if subtrees is None:
+        sse = total - np.cumsum(gain)
+    else:
+        sse = np.array(
+            [total - gain[np.asarray(subtree, dtype=int)].sum() for subtree in subtrees]
+        )
+
+    return sse / coef.size if normalize else sse
 
 
 def compute_information_criteria(

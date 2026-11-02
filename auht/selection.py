@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 import numpy as np
 
-from .transform import bottom_up_sse_trace, fauht1d
-from .information_criteria import compute_information_criteria
+from .transform import fauht1d
+from .information_criteria import compute_information_criteria, compute_mse_on_sample_s
 from .build_tree import forward_bottom_up_tree
+from .oracle_tree import oracle_pe, bottom_up_parents
 
 
 @dataclass
@@ -30,16 +31,6 @@ class BottomUpSelection:
     i_cv: int | None
     selected_size: int
     selected_fit: np.ndarray
-
-
-def _sse_curve(
-    signal: np.ndarray, merged_trees: list[dict], global_mean: float
-) -> np.ndarray:
-    """SSE of the root-first models with 1 to n - 1 pieces."""
-    return np.r_[
-        np.sum((signal - global_mean) ** 2),
-        list(bottom_up_sse_trace(merged_trees, global_mean, signal)),
-    ][: signal.size - 1]
 
 
 def _bottom_up_cv(
@@ -114,7 +105,9 @@ def mirror_correction(
 
         else:  # f2c
             _, trees, gmean = forward_bottom_up_tree(z)
-            coef2 = np.array([nd["coef"] ** 2 for nd in reversed(trees)])  # root-first
+            coef2 = np.array(
+                [node["coef"] ** 2 for node in reversed(trees)]
+            )  # root-first
             draw = (
                 n * gmean**2 + np.r_[0.0, np.cumsum(coef2)]
             )  # index i <-> kappa = i + 1
@@ -124,12 +117,26 @@ def mirror_correction(
     return (masses / mc_n_draws - kappas) / n
 
 
+def bottom_up_coefficients(signal, merged_trees):
+    """Compute the bottom-up Haar coefficients of a signal, given the merged tree."""
+    n = signal.size
+    prefix = np.r_[0.0, np.cumsum(signal)]
+    mean = lambda node: (prefix[node["end"]] - prefix[node["start"]]) / (
+        node["end"] - node["start"]
+    )
+    coefs = [prefix[-1] / np.sqrt(n)]
+    for node in reversed(merged_trees):
+        l, r = node["left"], node["right"]
+        wl, wr = l["end"] - l["start"], r["end"] - r["start"]
+        coefs.append(np.sqrt(wl * wr / (wl + wr)) * (mean(l) - mean(r)))
+    return np.asarray(coefs)
+
+
 def bottom_up_selection(
     y: np.ndarray,
     tree_data: tuple,
     *,
     target: np.ndarray | None = None,
-    q: float = 1.0,
     rng: np.random.Generator | None = None,
 ) -> BottomUpSelection:
     """Select bottom-up model size using CV and mirror-adjusted Cp/GCV."""
@@ -145,14 +152,30 @@ def bottom_up_selection(
 
     root, merged_trees, global_mean = tree_data
     kappas = np.arange(1, n)
+    """
     sse = _sse_curve(y, merged_trees, global_mean)
     sse_on_oracle = _sse_curve(target, merged_trees, global_mean)
+    """
+
+    coefs_y = bottom_up_coefficients(y, merged_trees)  # coef against noisy signal
+    coefs_truth = bottom_up_coefficients(
+        target, merged_trees
+    )  # coef against true signal
+    sse_on_training = compute_mse_on_sample_s(
+        coefficients=coefs_y, target=coefs_y, normalize=False
+    )[: n - 1]
+    sse_on_true = compute_mse_on_sample_s(
+        coefficients=coefs_y, target=coefs_truth, normalize=True
+    )[: n - 1]
+    sse_on_oracle = oracle_pe(
+        coefs_y, coefs_truth, parents=bottom_up_parents(merged_trees)
+    )[: n - 1]
 
     mirror = mirror_correction(
         y, gamma=None, kappas=kappas, rng=rng, method="f2c", mc_n_draws=20
     )
     nu = kappas + mirror * n
-    cpk, gcvnu, cpnu = compute_information_criteria(sse, kappas, nu, n)
+    cpk, gcvnu, cpnu = compute_information_criteria(sse_on_training, kappas, nu, n)
     nleaveout = max(1, n // 2)
     cv = _bottom_up_cv(y, merged_trees, nleaveout)
 
@@ -171,7 +194,7 @@ def bottom_up_selection(
 
     return BottomUpSelection(
         sizes=kappas,
-        prediction_error=sse / n,
+        prediction_error=sse_on_true,
         sse_on_oracle=sse_on_oracle,
         mirror_correction=mirror,
         nu=nu,

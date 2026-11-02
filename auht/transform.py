@@ -188,31 +188,3 @@ def iauht1d_sse_trace(
         sse += np.sum((result[right] - target_rows[right]) ** 2)
 
         yield float(sse)
-
-
-def bottom_up_sse_trace(merged_trees, global_mean, target, max_steps=None):
-    """Yield the SSE of the bottom-up reconstruction against the target as
-    each merge is run through root-first, one value per step.
-    """
-    target = np.asarray(target, dtype=float).reshape(-1)
-    n = target.size
-    signal = np.full(n, global_mean, dtype=float)
-    sse = np.sum((signal - target) ** 2)
-    max_steps = (
-        len(merged_trees) if max_steps is None else min(max_steps, len(merged_trees))
-    )
-    for step, node in enumerate(reversed(merged_trees), start=1):
-        if step > max_steps:
-            break
-        left_node, right_node = node["left"], node["right"]
-        left = slice(left_node["start"], left_node["end"])
-        right = slice(right_node["start"], right_node["end"])
-
-        sse -= np.sum((signal[left] - target[left]) ** 2)
-        sse -= np.sum((signal[right] - target[right]) ** 2)
-        signal[left] = left_node["mean"]
-        signal[right] = right_node["mean"]
-        sse += np.sum((signal[left] - target[left]) ** 2)
-        sse += np.sum((signal[right] - target[right]) ** 2)
-
-        yield float(sse)
