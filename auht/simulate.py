@@ -15,7 +15,10 @@ from .selection import (
 )
 
 from .threshold import min_gcv_soft
-from .information_criteria import compute_information_criteria, compute_mse_on_sample_s
+from .information_criteria import (
+    compute_information_criteria,
+    compute_mse_against_target,
+)
 from .transform import fauht1d, fauht1d_from_refinement, iauht1d
 
 
@@ -193,12 +196,12 @@ def _run_c2f(
     signal_coefficients = fauht1d_from_refinement(x, mu, splits) / scales
 
     sse = (
-        compute_mse_on_sample_s(
+        compute_mse_against_target(
             subtrees=training_subtrees, coefficients=normalized, target=normalized
         )
         * n
     )
-    pe_on_s = compute_mse_on_sample_s(
+    pe_on_s = compute_mse_against_target(
         subtrees=training_subtrees, coefficients=normalized, target=signal_coefficients
     )
 
@@ -219,7 +222,7 @@ def _run_c2f(
 
     transform = fauht1d_from_refinement(x, np.eye(n), splits)
     _, oracle_subtrees = max_mass_subtree(signal_coefficients**2, parents, n - 1)
-    pe_on_oracle = compute_mse_on_sample_s(
+    pe_on_oracle = compute_mse_against_target(
         subtrees=oracle_subtrees, coefficients=normalized, target=signal_coefficients
     )
     cv_hhalf = cv_sparse_selection(
