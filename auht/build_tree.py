@@ -60,42 +60,6 @@ def forward_bottom_up_tree(signal, weights=None, q=1):
     return root, merged_trees, root["mean"]
 
 
-def forward_bottom_up_tree_old(signal, weights=None, q=1):
-    """[DEPRECATED] Build a fine-to-coarse tree by merging adjacent signal segments.
-
-    This function is kept for backward compatibility and reference purposes.
-    Prefer using `forward_bottom_up_tree` for improved performance and maintainability.
-    """
-    values = list(signal)
-    weights = list(np.ones(len(values)) if weights is None else weights)
-    _validate_build_inputs(values, weights, q)
-
-    active_node = _make_leaf_nodes(values, weights)
-    merged_trees = []
-
-    while (
-        len(active_node) > 1
-    ):  # stop when only one node remains, which is the root of the tree
-        best_index, best_contrast_score = _find_best_merge_index(
-            active_node, q
-        )  # find the index of the best pair of adjacent nodes to merge based on the contrast score
-        left, right = active_node[best_index], active_node[best_index + 1]
-        tree_node = _merge_pair(
-            left, right, best_contrast_score
-        )  # merge the best pair of adjacent nodes into a new node
-
-        merged_trees.append(
-            tree_node
-        )  # keep track of the merged nodes for later analysis
-        # Replace the two merged nodes with their parent node in the active_node list
-        active_node[best_index : best_index + 2] = [tree_node]
-
-    global_weighted_mean = active_node[0][
-        "mean"
-    ]  # the mean of the root node represents the global weighted mean of the entire signal
-    return active_node[0], merged_trees, global_weighted_mean
-
-
 def _get_contrast_score(left: dict, right: dict, q: int = 1) -> float:
     """Compute the contrast score for merging two adjacent nodes using the Haar wavelet."""
     wl = left["weight"]

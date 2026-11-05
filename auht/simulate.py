@@ -84,7 +84,6 @@ def run(
     seed: int = 0,
     n_knots: int = 17,
     method: str = "f2c",
-    noise_type: str = "gaussian",
 ) -> Result:
     """Run top-down or bottom-up AUHT model selection."""
     if method not in ("f2c", "c2f"):
@@ -92,13 +91,13 @@ def run(
 
     print(
         f"Running {method} AUHT denoising with samplesize={n}, "
-        f"gamma={gamma}, knots={n_knots}, seed={seed} and {noise_type} noise",
+        f"gamma={gamma}, knots={n_knots}, seed={seed}",
         flush=True,
     )
     start_time = time.perf_counter()
 
     rng = np.random.default_rng(seed)
-    x, mu, y = generate_signal(n, seed, n_knots, rng=rng, noise_type=noise_type)
+    x, mu, y = generate_signal(n, seed, n_knots, rng=rng)
     base = dict(x=x, mu=mu, y=y, n=n, method=method)
 
     if method == "f2c":

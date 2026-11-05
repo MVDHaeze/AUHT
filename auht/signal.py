@@ -28,7 +28,6 @@ def generate_signal(
     sample_size: int = 3000,
     seed: int = 0,
     n_knots: int = 17,
-    noise_type: str = "gaussian",
     *,
     rng: np.random.Generator | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -41,14 +40,9 @@ def generate_signal(
     mu = _staircase(
         x, knots_positions, values
     )  # step function with knots and values, mu = f(x) = sum_{i=1}^{steps} values[i] * 1_{x >= knots[i]}
-    mu = mu - 2 * np.floor(
-        mu / 2
+    mu = np.mod(
+        mu, 2
     )  # make the function periodic with period 2, mu = f(x) mod 2, pq pas mu % 2?
-    if noise_type == "gaussian":
-        noise = rng.standard_normal(size=sample_size)
-    elif noise_type == "poisson":
-        noise = rng.poisson(lam=0.5, size=sample_size)
-    else:
-        raise ValueError(f"Unsupported noise type: {noise_type}")
+    noise = rng.standard_normal(size=sample_size)
     y = mu + noise
     return x, mu, y

@@ -142,8 +142,8 @@ def bottom_up_selection(
     y: np.ndarray,
     tree_data: tuple,
     *,
-    target: np.ndarray | None = None,
-    rng: np.random.Generator | None = None,
+    target: np.ndarray,
+    rng: np.random.Generator,
 ) -> BottomUpSelection:
     """Select bottom-up model size using CV and mirror-adjusted Cp/GCV."""
     y = np.asarray(y, dtype=float).reshape(-1)
@@ -151,10 +151,10 @@ def bottom_up_selection(
     n = y.size
     if n < 2:
         raise ValueError("y must contain at least two observations")
-    if target is not None:
-        target = np.asarray(target, dtype=float).reshape(-1)
-        if target.size != n:
-            raise ValueError("target and y must have the same length")
+
+    target = np.asarray(target, dtype=float).reshape(-1)
+    if target.size != n:
+        raise ValueError("target and y must have the same length")
 
     root, merged_trees, global_mean = tree_data
     kappas = np.arange(1, n)
@@ -221,7 +221,7 @@ def _merge(p: np.ndarray, c: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """
     lp, lc = p.size, c.size
     out = np.full(lp + lc - 1, -np.inf)
-    out[1] = p[1]
+    out[1:lp] = p[1:]
     take = np.zeros(lp + lc - 1, dtype=np.int32)
     if lc <= lp:  # loop over the smaller table, vectorise over the larger one
         for cs in range(lc - 1, 0, -1):
