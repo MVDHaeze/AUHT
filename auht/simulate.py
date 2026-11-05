@@ -9,7 +9,7 @@ from .utils import compute_snr_db
 from .selection import (
     bottom_up_selection,
     BottomUpSelection,
-    max_mass_subtree,
+    best_subtrees,
     mirror_correction,
     cv_sparse_selection,
 )
@@ -49,7 +49,9 @@ class Result:
     rt_cv_hhalf: (
         np.ndarray
     )  # the cross-validation half-sample degrees of freedom for each node
-
+    rt_cv_refit: (
+        np.ndarray
+    )  # the cross-validation refit degrees of freedom for each node
     pe_on_s: np.ndarray  # the prediction error for each node
     pe_sse: np.ndarray
     pe_on_oracle: np.ndarray  # the oracle prediction error
@@ -155,7 +157,8 @@ def _run_f2c(
         rt_nu=selection.nu,
         rt_gcvnu=selection.gcvnu,
         rt_cpnu=selection.cpnu,
-        rt_cv_hhalf=selection.cv,
+        rt_cv_hhalf=selection.cv_half,
+        rt_cv_refit=selection.cv_refit,
         selected_i_star=i_star,
         selected_i_cp=selection.i_cp,
         selected_size=int(selection.selected_size),
@@ -188,7 +191,7 @@ def _run_c2f(
     ### Tree structured selection ####
     kappas = np.arange(1, n)
 
-    _, training_subtrees = max_mass_subtree(normalized**2, parents, n - 1)
+    _, training_subtrees = best_subtrees(normalized**2, parents, n - 1)
 
     # model selection criteria
 
@@ -220,7 +223,7 @@ def _run_c2f(
     tree = iauht1d(x, selected_coefficients, splits)
 
     transform = fauht1d_from_refinement(x, np.eye(n), splits)
-    _, oracle_subtrees = max_mass_subtree(signal_coefficients**2, parents, n - 1)
+    _, oracle_subtrees = best_subtrees(signal_coefficients**2, parents, n - 1)
     pe_on_oracle = compute_mse_against_target(
         subtrees=oracle_subtrees, coefficients=normalized, target=signal_coefficients
     )
@@ -251,6 +254,7 @@ def _run_c2f(
         rt_gcvnu=gcvnu,
         rt_cpnu=cpnu,
         rt_cv_hhalf=cv_hhalf,
+        rt_cv_refit=None,  # TODO: implement refit CV for c2f
         selected_i_star=i_star,
         selected_i_cp=i_cp,
         selected_size=int(len(training_subtrees[i_cp])),

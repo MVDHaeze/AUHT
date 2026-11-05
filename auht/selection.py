@@ -28,16 +28,69 @@ class BottomUpSelection:
     cpk: np.ndarray
     gcvnu: np.ndarray
     cpnu: np.ndarray
-    cv: np.ndarray
+    cv_half: np.ndarray
+    cv_refit: np.ndarray
     i_cp: int
     i_gcv: int
-    i_cv: int | None
+    i_cv_half: int
+    i_cv_refit: int
     selected_size: int
     selected_fit: np.ndarray
 
 
 def _interval_mean(prefix: np.ndarray, start: int, end: int) -> float:
     return (prefix[end] - prefix[start]) / (end - start)
+
+
+def build_1d(signal):
+    """build(signal) -> (merged_trees, perm); perm=None means identity (1-D)."""
+    _, merged, _ = forward_bottom_up_tree(signal)
+    return merged, None
+
+
+def bottom_up_cv_refit(y, build=build_1d, nfolds=2, folds=None, impute=None):
+    """Leak-free CV curve; same length / normalisation as _bottom_up_cv.
+
+    folds:  index arrays (in the ORIGINAL observation order) held out in turn.
+    impute: impute(held_out, y) -> replacement values, from training points only.
+    2-D: build = lambda s: tree + linearize (perm), folds/impute from
+         graph_tree.make_graph_cv(neighbors, np.arange(n), folds_pixel).
+    """
+    y = np.asarray(y, dtype=float).reshape(-1)
+    n = y.size
+    if folds is None:
+        folds = [np.arange(f, n, nfolds) for f in range(nfolds)]
+        ext = np.r_[y[1], y, y[-2]]
+        impute = lambda held, _y: (ext[held] + ext[held + 2]) / 2.0
+
+    errors = np.zeros(n)
+    for held in folds:
+        train = y.copy()
+        train[held] = impute(held, y)  # uses training values only
+        merged, perm = build(train)  # the tree never sees the held-out values
+        perm = np.arange(n) if perm is None else perm
+        inv = np.empty(n, dtype=int)
+        inv[perm] = np.arange(n)
+        y_p, train_p = y[perm], train[perm]
+        held_p = np.sort(inv[held])
+
+        prefix = np.r_[0.0, np.cumsum(train_p)]
+        prediction = np.full(n, train_p.mean())
+        residual = prediction[held_p] - y_p[held_p]
+        err = float(residual @ residual)
+        errors[0] += err
+        for step, node in enumerate(reversed(merged), start=1):
+            for child in (node["left"], node["right"]):
+                s, e = child["start"], child["end"]
+                mean = _interval_mean(prefix, s, e)
+                idx = held_p[np.searchsorted(held_p, s) : np.searchsorted(held_p, e)]
+                if idx.size:
+                    old = prediction[idx] - y_p[idx]
+                    new = mean - y_p[idx]
+                    err += float(new @ new - old @ old)
+                    prediction[idx] = mean
+            errors[step] += err
+    return errors[:-1] / n
 
 
 def _bottom_up_cv(
@@ -108,7 +161,7 @@ def mirror_correction(
             normalized = coefficients / np.where(
                 scale > np.finfo(float).eps, scale, 1.0
             )
-            draw = max_mass_values(normalized**2, parents, int(np.max(kappas)))
+            draw = best_subtree_gains(normalized**2, parents, int(np.max(kappas)))
 
         else:  # f2c
             _, trees, gmean = forward_bottom_up_tree(z)
@@ -138,14 +191,28 @@ def bottom_up_coefficients(signal, merged_trees):
     return np.asarray(coefs)
 
 
+def _fit_at(merged_trees: list[dict], global_mean: float, n: int, i: int) -> np.ndarray:
+    """Fit that keeps the first i splits (root-first), i.e. i + 1 coefficients."""
+    fit = np.full(n, global_mean)
+    for node in reversed(merged_trees[n - 1 - i :]):
+        for child in (node["left"], node["right"]):
+            fit[child["start"] : child["end"]] = child["mean"]
+    return fit
+
+
 def bottom_up_selection(
     y: np.ndarray,
     tree_data: tuple,
     *,
     target: np.ndarray,
     rng: np.random.Generator,
+    criterion: str = "cp",
+    max_df_fraction: float = 0.5,
+    restrict_cp: bool = False,
 ) -> BottomUpSelection:
     """Select bottom-up model size using CV and mirror-adjusted Cp/GCV."""
+    if criterion not in ("cp", "gcv", "cv"):
+        raise ValueError("criterion must be 'cp', 'gcv' or 'cv'")
     y = np.asarray(y, dtype=float).reshape(-1)
 
     n = y.size
@@ -178,20 +245,28 @@ def bottom_up_selection(
     nu = kappas + mirror * n
     cpk, gcvnu, cpnu = compute_information_criteria(sse_on_training, kappas, nu, n)
     nleaveout = max(1, n // 2)
-    cv = _bottom_up_cv(y, merged_trees, nleaveout)
+    cv_half = _bottom_up_cv(y, merged_trees, nleaveout)
+    cv_refit = bottom_up_cv_refit(y)
 
     # The hierarchy is a complete binary tree, expanded in root-first order.
-    i_cp = int(np.argmin(cpnu))
-    max_df_fraction = 0.5
-    admissible = nu < max_df_fraction * n
-    i_gcv = (
-        int(np.argmin(np.where(admissible, gcvnu, np.inf))) if admissible.any() else 0
-    )
-    i_cv = int(np.argmin(cv))
-    selected_fit = np.full(n, global_mean)
-    for node in reversed(merged_trees[n - 1 - i_cp :]):
-        for child in (node["left"], node["right"]):
-            selected_fit[child["start"] : child["end"]] = child["mean"]
+    admissible = nu < max_df_fraction * n  # df cap (always for GCV, optional for Cp)
+
+    def argmin_admissible(curve: np.ndarray) -> int:
+        if not admissible.any():
+            return 0
+        return int(np.argmin(np.where(admissible, curve, np.inf)))
+
+    # Cp has no singularity at nu -> n, and the cap forbids dense models (> half
+    # of the coefficients): opt-in only. GCV needs the cap (denominator -> 0).
+    i_cp = argmin_admissible(cpnu) if restrict_cp else int(np.argmin(cpnu))
+    i_gcv = argmin_admissible(gcvnu)
+    i_cv_half = int(np.argmin(cv_half))  # CV does not use nu: no df cap
+    i_cv_refit = int(np.argmin(cv_refit))
+    i_sel = {"cp": i_cp, "gcv": i_gcv, "cv_half": i_cv_half, "cv_refit": i_cv_refit}[
+        criterion
+    ]
+    selected_fit = _fit_at(merged_trees, global_mean, n, i_sel)
+    selected_size = int(kappas[i_sel])
 
     return BottomUpSelection(
         sizes=kappas,
@@ -202,100 +277,126 @@ def bottom_up_selection(
         cpk=cpk,
         gcvnu=gcvnu,
         cpnu=cpnu,
-        cv=cv,
+        cv_half=cv_half,
+        cv_refit=cv_refit,
         i_cp=i_cp,
         i_gcv=i_gcv,
-        i_cv=i_cv,
-        selected_size=int(kappas[i_cp]),
+        i_cv_half=i_cv_half,
+        i_cv_refit=i_cv_refit,
+        selected_size=selected_size,
         selected_fit=selected_fit,
     )
 
 
-def _merge(p: np.ndarray, c: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """(max, +) merge of a partial parent table with one child table.
+def _maxplus(
+    a: np.ndarray, b: np.ndarray, kmax: int, want_take: bool = False
+) -> np.ndarray | tuple[np.ndarray, np.ndarray]:
+    """c[k] = max_{i+j=k} a[i] + b[j], tronqué à la longueur kmax + 1.
 
-    Entry ``i`` of a table is the best mass of a rooted subtree with ``i``
-    nodes (index 0 is unused).  Returns the merged table and, for every size,
-    the number of nodes taken from the child (0 means "child not used").
-    Ties resolve exactly like the original nested loops (smallest parent size).
+    Si ``want_take``, renvoie aussi ``take[k]`` = nombre de nœuds pris dans
+    ``b`` (c'est ce qu'il faut pour le backtracking).
     """
-    lp, lc = p.size, c.size
-    out = np.full(lp + lc - 1, -np.inf)
-    out[1:lp] = p[1:]
-    take = np.zeros(lp + lc - 1, dtype=np.int32)
-    if lc <= lp:  # loop over the smaller table, vectorise over the larger one
-        for cs in range(lc - 1, 0, -1):
-            seg = out[1 + cs : lp + cs]
-            cand = p[1:] + c[cs]
-            better = cand > seg
-            np.copyto(seg, cand, where=better)
-            np.copyto(take[1 + cs : lp + cs], cs, where=better)
-    else:
-        child_sizes = np.arange(1, lc, dtype=np.int32)
-        for ps in range(1, lp):
-            seg = out[ps + 1 : ps + lc]
-            cand = p[ps] + c[1:]
-            better = cand > seg
-            np.copyto(seg, cand, where=better)
-            np.copyto(take[ps + 1 : ps + lc], child_sizes, where=better)
-    return out, take
+    swapped = len(a) > len(b)  # on boucle sur la table la plus courte
+    short, long_ = (b, a) if swapped else (a, b)
+    size = min(len(a) + len(b) - 1, kmax + 1)
+    out = np.full(size, -np.inf)
+    take = np.zeros(size, dtype=np.int32) if want_take else None
+
+    for i, value in enumerate(short):
+        if i >= size:
+            break
+        m = min(len(long_), size - i)
+        candidate = long_[:m] + value
+        segment = out[i : i + m]
+        better = candidate > segment
+        np.copyto(segment, candidate, where=better)
+        if want_take:
+            # i indexe b si swapped, sinon b est la table « longue » (indice j)
+            taken = i if swapped else np.arange(m, dtype=np.int32)
+            np.copyto(take[i : i + m], taken, where=better)
+
+    return (out, take) if want_take else out
 
 
-def _solve_tree(weights: np.ndarray, parents: np.ndarray, keep_choices: bool):
-    n = weights.size
-    children: list[list[int]] = [[] for _ in range(n)]
-    for node, parent in enumerate(parents):
-        if parent >= 0:
-            children[parent].append(node)
-    order = [0]
-    for node in order:  # breadth-first, parents before children (no recursion)
-        order.extend(children[node])
-    tables: list[np.ndarray | None] = [None] * n
-    choices: list[list[np.ndarray]] = [[] for _ in range(n)]
-    for node in reversed(order):
-        table = np.array([-np.inf, weights[node]])
-        for child in children[node]:
-            table, take = _merge(table, tables[child])
-            tables[child] = None
+def _solve(
+    weights: np.ndarray, parents: np.ndarray, kmax: int | None, keep_choices: bool
+):
+    """Résout le DP sur une forêt (``parents[j] < 0`` pour une racine)."""
+    weights = np.asarray(weights, dtype=float).reshape(-1)
+    parents = np.asarray(parents, dtype=int).reshape(-1)
+    if weights.size != parents.size:
+        raise ValueError("weights and parents must have the same length")
+    m = weights.size
+    K = m if kmax is None else max(0, min(int(kmax), m))
+
+    children: list[list[int]] = [[] for _ in range(m)]
+    roots: list[int] = []
+    for j, p in enumerate(parents):
+        (roots if p < 0 else children[p]).append(j)
+
+    order, stack = [], list(roots)  # préordre : parents avant enfants
+    while stack:
+        v = stack.pop()
+        order.append(v)
+        stack.extend(children[v])
+    if len(order) != m:
+        raise ValueError("parents does not describe a forest (cycle or bad index)")
+
+    def combine(kids, tables):
+        """Fusionne les tables des enfants ; renvoie (table, choix par enfant)."""
+        conv, choices = np.zeros(1), []
+        for c in kids:
             if keep_choices:
-                choices[node].append(take)
-        tables[node] = table
-    return tables[0], order, children, choices
+                conv, take = _maxplus(conv, tables.pop(c), K, True)
+                choices.append(take)
+            else:
+                conv = _maxplus(conv, tables.pop(c), K)
+        return conv, choices
+
+    tables: dict[int, np.ndarray] = {}
+    node_choices: dict[int, list[np.ndarray]] = {}
+    for v in reversed(order):  # enfants avant parents
+        conv, node_choices[v] = combine(children[v], tables)
+        tables[v] = np.r_[0.0, weights[v] + conv][: K + 1]  # v inclus + k-1 dessous
+
+    top, root_choices = combine(roots, tables)  # racine virtuelle
+    return top, order, children, roots, node_choices, root_choices, K
 
 
-def max_mass_values(
-    weights: np.ndarray, parents: np.ndarray, max_nodes: int | None = None
+def best_subtree_gains(
+    gain: np.ndarray, parents: np.ndarray, kmax: int | None = None
 ) -> np.ndarray:
-    """Maximum rooted-subtree mass for every size (no subtrees returned)."""
-    weights = np.asarray(weights, dtype=float).reshape(-1)
-    parents = np.asarray(parents, dtype=int).reshape(-1)
-    max_nodes = weights.size if max_nodes is None else min(int(max_nodes), weights.size)
-    table, *_ = _solve_tree(weights, parents, keep_choices=False)
-    return table[1 : max_nodes + 1]
+    """Gain total maximal d'un sous-arbre enraciné de chaque taille.
+
+    L'indice ``i`` de la sortie correspond à la taille ``kappa = i + 1``.
+    """
+    return _solve(gain, parents, kmax, keep_choices=False)[0][1:]
 
 
-def max_mass_subtree(
-    weights: np.ndarray, parents: np.ndarray, max_nodes: int | None = None
+def best_subtrees(
+    gain: np.ndarray, parents: np.ndarray, kmax: int | None = None
 ) -> tuple[np.ndarray, list[np.ndarray]]:
-    """Find the maximum-weight rooted subtree for every size."""
-    weights = np.asarray(weights, dtype=float).reshape(-1)
-    parents = np.asarray(parents, dtype=int).reshape(-1)
-    n = weights.size
-    max_nodes = n if max_nodes is None else min(int(max_nodes), n)
-    table, order, children, choices = _solve_tree(weights, parents, keep_choices=True)
+    """Comme `best_subtree_gains`, plus les indices des nœuds de chaque sous-arbre."""
+    top, order, children, roots, node_choices, root_choices, K = _solve(
+        gain, parents, kmax, keep_choices=True
+    )
+    m = len(order)
+    # alloc[v, s] = nombre de nœuds donnés au sous-arbre de v pour la taille s + 1
+    alloc = np.zeros((m, K), dtype=np.int32)
 
-    # Back-track *all* sizes at once: alloc[v, s] = nodes given to v's subtree
-    # when the whole tree has s + 1 nodes (0 = v not selected).
-    alloc = np.zeros((n, max_nodes), dtype=np.int32)
-    alloc[0] = np.arange(1, max_nodes + 1)
-    for node in order:
-        remaining = alloc[node]
-        for child, take in zip(reversed(children[node]), reversed(choices[node])):
+    def distribute(remaining, kids, choices):
+        for child, take in zip(reversed(kids), reversed(choices)):
             used = take[remaining]
             alloc[child] = used
             remaining = remaining - used
+
+    distribute(np.arange(1, K + 1), roots, root_choices)
+    for v in order:  # parents avant enfants
+        # v consomme 1 nœud s'il est sélectionné ; le reste va à ses enfants
+        distribute(np.maximum(alloc[v] - 1, 0), children[v], node_choices[v])
+
     selected = np.ascontiguousarray((alloc > 0).T)
-    return table[1 : max_nodes + 1], [np.flatnonzero(row) for row in selected]
+    return top[1:], [np.flatnonzero(row) for row in selected]
 
 
 def cv_sparse_selection(
