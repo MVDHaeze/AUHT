@@ -1,9 +1,9 @@
-"""Forward and inverse Adaptive Unbalanced Haar transforms."""
+"""Forward and inverse Adaptive Unbalanced Haar transforms. Code ported from Threshlab Matlab package"""
 
 from __future__ import annotations
 from bisect import bisect_left
 import numpy as np
-from ..utils import init_moments
+from ..utils.data_generating_process import init_moments
 
 
 def _as_rows(values: np.ndarray) -> tuple[np.ndarray, bool]:

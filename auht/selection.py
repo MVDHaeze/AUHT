@@ -18,28 +18,94 @@ from .f2c.oracle_tree import oracle_pe, bottom_up_parents
 
 @dataclass
 class BottomUpSelection:
-    """Selection curves and the bottom-up reconstruction chosen by adjusted Cp."""
-
+    """Selected trees, their nodes; predicted errors and information criteria"""
     sizes: np.ndarray
-    prediction_error: np.ndarray
-    sse_on_oracle: np.ndarray
     mirror_correction: np.ndarray
     nu: np.ndarray
-    cpk: np.ndarray
-    gcvnu: np.ndarray
-    cpnu: np.ndarray
-    cv_half: np.ndarray
-    cv_refit: np.ndarray
-    i_cp: int
-    i_gcv: int
-    i_cv_half: int
-    i_cv_refit: int
-    selected_size: int
-    selected_fit: np.ndarray
+    prediction_error: dict[str, np.ndarray]
+    selected_i: dict[str, np.ndarray]
+    selected_size: dict[str, int]
+    selected_fit: dict[str, np.ndarray]
+    info_criterion: dict[str, np.ndarray]
 
 
-def _interval_mean(prefix: np.ndarray, start: int, end: int) -> float:
-    return (prefix[end] - prefix[start]) / (end - start)
+def select_bottom_up(
+    y: np.ndarray,
+    tree_data: tuple,
+    *,
+    target: np.ndarray,
+    rng: np.random.Generator,
+    max_df_fraction: float = 0.5,
+    restrict_cp: bool = False,
+) -> BottomUpSelection:
+    """Select bottom-up model size using CV and mirror-adjusted Cp/GCV."""
+    y = np.asarray(y, dtype=float).reshape(-1)
+
+    n = y.size
+    if n < 2:
+        raise ValueError("y must contain at least two observations")
+
+    target = np.asarray(target, dtype=float).reshape(-1)
+    if target.size != n:
+        raise ValueError("target and y must have the same length")
+
+    _, merged_trees, global_mean = tree_data
+
+    coefs_y = _get_coefficients(y, merged_trees)  # coef against noisy signal
+    coefs_truth = _get_coefficients(target, merged_trees)  # coef against true signal
+
+    # PE for Oracle, target = true signal with the same tree structure as the noisy signal
+    mse_on_oracle = oracle_pe(coefs_y, coefs_truth, parents=bottom_up_parents(merged_trees))[: n - 1]
+    i_star = int(np.argmin(mse_on_oracle))
+
+    sse_on_training = compute_pe_against_target(coefficients=coefs_y, target=coefs_y, normalize=False)[: n - 1]
+
+    mse_on_truth = compute_pe_against_target(coefficients=coefs_y, target=coefs_truth, normalize=True)[: n - 1]
+
+    prediction_error = {"mse_on_oracle": mse_on_oracle, "mse_on_truth": mse_on_truth, "sse_on_training": sse_on_training}
+
+    kappas = np.arange(1, n)
+    mirror = mirror_correction(y, gamma=None, kappas=kappas, rng=rng, method="f2c", mc_n_draws=20)
+    nu = kappas + mirror * n
+
+    cpk, gcvnu, cpnu = compute_information_criteria(sse_on_training, kappas, nu, n)
+
+    nleaveout = max(1, n // 2)
+    cv_half = _bottom_up_cv(y, merged_trees, nleaveout)
+    cv_refit = bottom_up_cv_refit(y)
+
+    admissible = nu < max_df_fraction * n
+
+    def argmin_admissible(curve: np.ndarray) -> int:
+        if not admissible.any():
+            return 0
+        return int(np.argmin(np.where(admissible, curve, np.inf)))
+
+    info_criterion = {"cpk": cpk, "cpnu": cpnu, "gcv": gcvnu, "cv_half": cv_half, "cv_refit": cv_refit}
+
+    i_cpnu = argmin_admissible(cpnu) if restrict_cp else int(np.argmin(cpnu))
+    i_gcv = argmin_admissible(gcvnu)
+    i_cv_half = int(np.argmin(cv_half))
+    i_cv_refit = int(np.argmin(cv_refit))
+
+    i_dict = {"oracle": i_star, "cpnu": i_cpnu, "gcv": i_gcv, "cv_half": i_cv_half, "cv_refit": i_cv_refit}
+    selected_size = {}
+    selected_fit = {}
+    for i_name, i_sel in i_dict.items():
+        selected_fit[i_name] = _fit_at(merged_trees, global_mean, n, i_sel)
+        selected_size[i_name] = int(kappas[i_sel])
+
+    return BottomUpSelection(
+        sizes=kappas,
+        nu=nu,
+        mirror_correction=mirror,
+        # Dict with all values
+        prediction_error=prediction_error,
+        selected_i=i_dict,
+        selected_size=selected_size,
+        selected_fit=selected_fit,
+        info_criterion=info_criterion
+    )
 
 
 def build_1d(signal):
@@ -82,7 +148,7 @@ def bottom_up_cv_refit(y, build=build_1d, nfolds=2, folds=None, impute=None):
         for step, node in enumerate(reversed(merged), start=1):
             for child in (node["left"], node["right"]):
                 s, e = child["start"], child["end"]
-                mean = _interval_mean(prefix, s, e)
+                mean = _get_interval_mean(prefix, s, e)
                 idx = held_p[np.searchsorted(held_p, s): np.searchsorted(held_p, e)]
                 if idx.size:
                     old = prediction[idx] - y_p[idx]
@@ -117,7 +183,7 @@ def _bottom_up_cv(
         for step, node in enumerate(reversed(merged_trees), start=1):
             for child in (node["left"], node["right"]):
                 start, end = child["start"], child["end"]
-                mean = _interval_mean(prefix, start, end)
+                mean = _get_interval_mean(prefix, start, end)
                 idx = held_out[
                     np.searchsorted(held_out, start): np.searchsorted(held_out, end)
                 ]
@@ -177,20 +243,6 @@ def mirror_correction(
     return (masses / mc_n_draws - kappas) / n
 
 
-def bottom_up_coefficients(signal, merged_trees):
-    """Compute the bottom-up Haar coefficients of a signal, given the merged tree."""
-    n = signal.size
-    prefix = np.r_[0.0, np.cumsum(signal)]
-    coefs = [prefix[-1] / np.sqrt(n)]
-    for node in reversed(merged_trees):
-        l, r = node["left"], node["right"]
-        wl, wr = l["end"] - l["start"], r["end"] - r["start"]
-        left_mean = _interval_mean(prefix, l["start"], l["end"])
-        right_mean = _interval_mean(prefix, r["start"], r["end"])
-        coefs.append(np.sqrt(wl * wr / (wl + wr)) * (left_mean - right_mean))
-    return np.asarray(coefs)
-
-
 def _fit_at(merged_trees: list[dict], global_mean: float, n: int, i: int) -> np.ndarray:
     """Fit that keeps the first i splits (root-first), i.e. i + 1 coefficients."""
     fit = np.full(n, global_mean)
@@ -198,94 +250,6 @@ def _fit_at(merged_trees: list[dict], global_mean: float, n: int, i: int) -> np.
         for child in (node["left"], node["right"]):
             fit[child["start"]: child["end"]] = child["mean"]
     return fit
-
-
-def bottom_up_selection(
-    y: np.ndarray,
-    tree_data: tuple,
-    *,
-    target: np.ndarray,
-    rng: np.random.Generator,
-    criterion: str = "cp",
-    max_df_fraction: float = 0.5,
-    restrict_cp: bool = False,
-) -> BottomUpSelection:
-    """Select bottom-up model size using CV and mirror-adjusted Cp/GCV."""
-    if criterion not in ("cp", "gcv", "cv"):
-        raise ValueError("criterion must be 'cp', 'gcv' or 'cv'")
-    y = np.asarray(y, dtype=float).reshape(-1)
-
-    n = y.size
-    if n < 2:
-        raise ValueError("y must contain at least two observations")
-
-    target = np.asarray(target, dtype=float).reshape(-1)
-    if target.size != n:
-        raise ValueError("target and y must have the same length")
-
-    root, merged_trees, global_mean = tree_data
-    kappas = np.arange(1, n)
-    coefs_y = bottom_up_coefficients(y, merged_trees)  # coef against noisy signal
-    coefs_truth = bottom_up_coefficients(
-        target, merged_trees
-    )  # coef against true signal
-    sse_on_training = compute_pe_against_target(
-        coefficients=coefs_y, target=coefs_y, normalize=False
-    )[: n - 1]
-    sse_on_true = compute_pe_against_target(
-        coefficients=coefs_y, target=coefs_truth, normalize=True
-    )[: n - 1]
-    sse_on_oracle = oracle_pe(
-        coefs_y, coefs_truth, parents=bottom_up_parents(merged_trees)
-    )[: n - 1]
-
-    mirror = mirror_correction(
-        y, gamma=None, kappas=kappas, rng=rng, method="f2c", mc_n_draws=20
-    )
-    nu = kappas + mirror * n
-    cpk, gcvnu, cpnu = compute_information_criteria(sse_on_training, kappas, nu, n)
-    nleaveout = max(1, n // 2)
-    cv_half = _bottom_up_cv(y, merged_trees, nleaveout)
-    cv_refit = bottom_up_cv_refit(y)
-
-    # The hierarchy is a complete binary tree, expanded in root-first order.
-    admissible = nu < max_df_fraction * n  # df cap (always for GCV, optional for Cp)
-
-    def argmin_admissible(curve: np.ndarray) -> int:
-        if not admissible.any():
-            return 0
-        return int(np.argmin(np.where(admissible, curve, np.inf)))
-
-    # Cp has no singularity at nu -> n, and the cap forbids dense models (> half
-    # of the coefficients): opt-in only. GCV needs the cap (denominator -> 0).
-    i_cp = argmin_admissible(cpnu) if restrict_cp else int(np.argmin(cpnu))
-    i_gcv = argmin_admissible(gcvnu)
-    i_cv_half = int(np.argmin(cv_half))  # CV does not use nu: no df cap
-    i_cv_refit = int(np.argmin(cv_refit))
-    i_sel = {"cp": i_cp, "gcv": i_gcv, "cv_half": i_cv_half, "cv_refit": i_cv_refit}[
-        criterion
-    ]
-    selected_fit = _fit_at(merged_trees, global_mean, n, i_sel)
-    selected_size = int(kappas[i_sel])
-
-    return BottomUpSelection(
-        sizes=kappas,
-        prediction_error=sse_on_true,
-        sse_on_oracle=sse_on_oracle,
-        mirror_correction=mirror,
-        nu=nu,
-        cpk=cpk,
-        gcvnu=gcvnu,
-        cpnu=cpnu,
-        cv_half=cv_half,
-        cv_refit=cv_refit,
-        i_cp=i_cp,
-        i_gcv=i_gcv,
-        i_cv_half=i_cv_half,
-        i_cv_refit=i_cv_refit,
-        selected_size=selected_size,
-        selected_fit=selected_fit,
-    )
 
 
 def _maxplus(
@@ -444,3 +408,21 @@ def cv_sparse_selection(
         current = chosen
         errors[index] = np.mean((prediction - y) ** 2)
     return errors
+
+
+def _get_coefficients(signal, merged_trees):
+    """Compute the bottom-up Haar coefficients of a signal, given the merged tree."""
+    n = signal.size
+    prefix = np.r_[0.0, np.cumsum(signal)]
+    coefs = [prefix[-1] / np.sqrt(n)]
+    for node in reversed(merged_trees):
+        l, r = node["left"], node["right"]
+        wl, wr = l["end"] - l["start"], r["end"] - r["start"]
+        left_mean = _get_interval_mean(prefix, l["start"], l["end"])
+        right_mean = _get_interval_mean(prefix, r["start"], r["end"])
+        coefs.append(np.sqrt(wl * wr / (wl + wr)) * (left_mean - right_mean))
+    return np.asarray(coefs)
+
+
+def _get_interval_mean(prefix: np.ndarray, start: int, end: int) -> float:
+    return (prefix[end] - prefix[start]) / (end - start)
