@@ -2,10 +2,10 @@ from dataclasses import dataclass
 import time
 import numpy as np
 
-from auht.build_tree import forward_bottom_up_tree
+from auht.f2c.build_tree import forward_bottom_up_tree
 from .signal import generate_signal
 
-from .utils import compute_snr_db
+from auht.utils.metrics import compute_snr_db
 from .selection import (
     bottom_up_selection,
     BottomUpSelection,
@@ -14,12 +14,12 @@ from .selection import (
     cv_sparse_selection,
 )
 
-from .threshold import min_gcv_soft
-from .information_criteria import (
+from .utils.threshold import min_gcv_soft
+from auht.utils.metrics import (
     compute_information_criteria,
-    compute_mse_against_target,
+    compute_pe_against_target,
 )
-from .transform import fauht1d, fauht1d_from_refinement, iauht1d
+from .c2f.transform import fauht1d, fauht1d_from_refinement, iauht1d
 
 
 @dataclass
@@ -49,9 +49,7 @@ class Result:
     rt_cv_hhalf: (
         np.ndarray
     )  # the cross-validation half-sample degrees of freedom for each node
-    rt_cv_refit: (
-        np.ndarray
-    )  # the cross-validation refit degrees of freedom for each node
+    rt_cv_refit: np.ndarray
     pe_on_s: np.ndarray  # the prediction error for each node
     pe_sse: np.ndarray
     pe_on_oracle: np.ndarray  # the oracle prediction error
@@ -198,12 +196,12 @@ def _run_c2f(
     signal_coefficients = fauht1d_from_refinement(x, mu, splits) / scales
 
     sse = (
-        compute_mse_against_target(
+        compute_pe_against_target(
             subtrees=training_subtrees, coefficients=normalized, target=normalized
         )
         * n
     )
-    pe_on_s = compute_mse_against_target(
+    pe_on_s = compute_pe_against_target(
         subtrees=training_subtrees, coefficients=normalized, target=signal_coefficients
     )
 
@@ -224,7 +222,7 @@ def _run_c2f(
 
     transform = fauht1d_from_refinement(x, np.eye(n), splits)
     _, oracle_subtrees = best_subtrees(signal_coefficients**2, parents, n - 1)
-    pe_on_oracle = compute_mse_against_target(
+    pe_on_oracle = compute_pe_against_target(
         subtrees=oracle_subtrees, coefficients=normalized, target=signal_coefficients
     )
     cv_hhalf = cv_sparse_selection(
@@ -254,7 +252,6 @@ def _run_c2f(
         rt_gcvnu=gcvnu,
         rt_cpnu=cpnu,
         rt_cv_hhalf=cv_hhalf,
-        rt_cv_refit=None,  # TODO: implement refit CV for c2f
         selected_i_star=i_star,
         selected_i_cp=i_cp,
         selected_size=int(len(training_subtrees[i_cp])),

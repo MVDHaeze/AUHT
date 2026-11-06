@@ -3,7 +3,7 @@
 from __future__ import annotations
 from bisect import bisect_left
 import numpy as np
-from .utils import init_moments
+from ..utils import init_moments
 
 
 def _as_rows(values: np.ndarray) -> tuple[np.ndarray, bool]:
@@ -52,7 +52,7 @@ def fauht1d(
         for interval_index in range(
             len(intervals) - 1
         ):  # split [left, right) into [left, split) and [split, right)
-            left, right = intervals[interval_index : interval_index + 2]
+            left, right = intervals[interval_index: interval_index + 2]
             length = right - left
             if length > 1:
                 # O(length) split search via prefix/suffix sums (was O(length^2))

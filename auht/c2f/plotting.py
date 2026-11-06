@@ -245,8 +245,8 @@ def plot_result(result: Result) -> None:
     ax.plot(result.sizes, result.cv_hhalf, color="blue", linewidth=2)
     axis = np.asarray(ax.axis(), dtype=float)
     axis[3] = max(
-        2 * np.max(result.prediction_error[result.istar :]),
-        2 * np.max(result.cpnu[result.i_cp :]),
+        2 * np.max(result.prediction_error[result.istar:]),
+        2 * np.max(result.cpnu[result.i_cp:]),
     )
     axis[2] = min(0.0, np.min(result.cpk), np.min(result.cv_hhalf))
     ax.axis(axis * np.array([1.0, 1.07, 1.0, 1.0]))
@@ -331,7 +331,7 @@ def plot_result(result: Result) -> None:
         nonlocal current_iteration
         current_iteration = max(0, min(iteration, iteration_count))
         coefficients = result.inverse_coefficients.copy()
-        coefficients[current_iteration + 1 :] = 0.0
+        coefficients[current_iteration + 1:] = 0.0
         reconstruction_line.set_ydata(iauht1d(result.x, coefficients, result.splits))
         title.set_text(f"IAUHT iteration: {current_iteration} / {iteration_count}")
         interactive_ax.relim()

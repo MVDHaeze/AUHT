@@ -7,13 +7,13 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .transform import fauht1d
-from .information_criteria import (
+from .c2f.transform import fauht1d
+from .utils.metrics import (
     compute_information_criteria,
-    compute_mse_against_target,
+    compute_pe_against_target,
 )
-from .build_tree import forward_bottom_up_tree
-from .oracle_tree import oracle_pe, bottom_up_parents
+from .f2c.build_tree import forward_bottom_up_tree
+from .f2c.oracle_tree import oracle_pe, bottom_up_parents
 
 
 @dataclass
@@ -61,7 +61,7 @@ def bottom_up_cv_refit(y, build=build_1d, nfolds=2, folds=None, impute=None):
     if folds is None:
         folds = [np.arange(f, n, nfolds) for f in range(nfolds)]
         ext = np.r_[y[1], y, y[-2]]
-        impute = lambda held, _y: (ext[held] + ext[held + 2]) / 2.0
+        def impute(held, _y): return (ext[held] + ext[held + 2]) / 2.0
 
     errors = np.zeros(n)
     for held in folds:
@@ -83,7 +83,7 @@ def bottom_up_cv_refit(y, build=build_1d, nfolds=2, folds=None, impute=None):
             for child in (node["left"], node["right"]):
                 s, e = child["start"], child["end"]
                 mean = _interval_mean(prefix, s, e)
-                idx = held_p[np.searchsorted(held_p, s) : np.searchsorted(held_p, e)]
+                idx = held_p[np.searchsorted(held_p, s): np.searchsorted(held_p, e)]
                 if idx.size:
                     old = prediction[idx] - y_p[idx]
                     new = mean - y_p[idx]
@@ -119,7 +119,7 @@ def _bottom_up_cv(
                 start, end = child["start"], child["end"]
                 mean = _interval_mean(prefix, start, end)
                 idx = held_out[
-                    np.searchsorted(held_out, start) : np.searchsorted(held_out, end)
+                    np.searchsorted(held_out, start): np.searchsorted(held_out, end)
                 ]
                 if idx.size:
                     old = prediction[idx] - y[idx]
@@ -194,9 +194,9 @@ def bottom_up_coefficients(signal, merged_trees):
 def _fit_at(merged_trees: list[dict], global_mean: float, n: int, i: int) -> np.ndarray:
     """Fit that keeps the first i splits (root-first), i.e. i + 1 coefficients."""
     fit = np.full(n, global_mean)
-    for node in reversed(merged_trees[n - 1 - i :]):
+    for node in reversed(merged_trees[n - 1 - i:]):
         for child in (node["left"], node["right"]):
-            fit[child["start"] : child["end"]] = child["mean"]
+            fit[child["start"]: child["end"]] = child["mean"]
     return fit
 
 
@@ -229,10 +229,10 @@ def bottom_up_selection(
     coefs_truth = bottom_up_coefficients(
         target, merged_trees
     )  # coef against true signal
-    sse_on_training = compute_mse_against_target(
+    sse_on_training = compute_pe_against_target(
         coefficients=coefs_y, target=coefs_y, normalize=False
     )[: n - 1]
-    sse_on_true = compute_mse_against_target(
+    sse_on_true = compute_pe_against_target(
         coefficients=coefs_y, target=coefs_truth, normalize=True
     )[: n - 1]
     sse_on_oracle = oracle_pe(
@@ -307,13 +307,13 @@ def _maxplus(
             break
         m = min(len(long_), size - i)
         candidate = long_[:m] + value
-        segment = out[i : i + m]
+        segment = out[i: i + m]
         better = candidate > segment
         np.copyto(segment, candidate, where=better)
         if want_take:
             # i indexe b si swapped, sinon b est la table « longue » (indice j)
             taken = i if swapped else np.arange(m, dtype=np.int32)
-            np.copyto(take[i : i + m], taken, where=better)
+            np.copyto(take[i: i + m], taken, where=better)
 
     return (out, take) if want_take else out
 

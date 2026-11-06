@@ -3,7 +3,7 @@
 import numpy as np
 import math
 import heapq
-from .threshold import min_gcv_soft
+from ..utils.threshold import min_gcv_soft
 
 
 def forward_bottom_up_tree(signal, weights=None, q=1):

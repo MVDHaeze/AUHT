@@ -16,7 +16,7 @@ import numpy as np
 from selection import (
     bottom_up_selection,
 )
-from build_tree import (
+from auht.f2c.build_tree import (
     _get_contrast_score,
     _make_leaf_nodes,
     _merge_pair,
@@ -33,7 +33,7 @@ def grid_neighbors(h: int, w: int, connectivity: int = 4) -> list[set[int]]:
     for dr, dc in offsets:
         c0, c1 = max(0, -dc), w - max(0, dc)
         a = ids[: h - dr, c0:c1].ravel().tolist()
-        b = ids[dr:, c0 + dc : c1 + dc].ravel().tolist()
+        b = ids[dr:, c0 + dc: c1 + dc].ravel().tolist()
         for i, j in zip(a, b):
             nbrs[i].add(j)
             nbrs[j].add(i)
