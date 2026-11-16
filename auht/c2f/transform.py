@@ -3,7 +3,7 @@
 from __future__ import annotations
 from bisect import bisect_left
 import numpy as np
-from ..utils.data_generating_process import init_moments
+from ..utils.dgp import init_moments
 
 
 def _as_rows(values: np.ndarray) -> tuple[np.ndarray, bool]:

@@ -3,7 +3,7 @@ import time
 import numpy as np
 
 from auht.f2c.build_tree import forward_bottom_up_tree
-from auht.utils.data_generating_process import generate_signal
+from auht.utils.dgp import generate_signal
 
 from auht.utils.metrics import compute_snr_db
 from .selection import (
