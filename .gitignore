@@ -8,3 +8,12 @@ Matlab Legacy/
 **/__pycache__/**
 PDF/
 debug.py
+**/*.aux
+**/*.fdb_latexmk
+**/*.fls
+**/*.log
+**/*.synctex.gz
+**/*.toc
+**/*.out
+**/*.bbl
+**/*.blg

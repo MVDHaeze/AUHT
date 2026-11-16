@@ -1,0 +1,72 @@
+\documentclass[11pt,a4paper]{book} % change from report to use mainmatter
+% see also http://www.latextemplates.com/cat/title-pages
+%          https://en.wikibooks.org/wiki/LaTeX/Title_Creation
+
+\usepackage{graphicx}
+\usepackage{times}
+\usepackage{hyperref}
+\usepackage{cleveref}
+\usepackage[T1]{fontenc}
+
+\newcommand{\thisyear}{\the\year}
+\newcounter{oldyear}
+\newcommand{\lastyear}{\theoldyear}
+
+
+\begin{document}
+
+\setcounter{oldyear}{\year}
+\addtocounter{oldyear}{-1}
+\textwidth 145mm
+
+\frontmatter 
+\begin{titlepage}
+\begin{center}
+\begin{minipage}{\textwidth}
+\begin{Large}
+Facult\'e des Sciences
+\hfill
+D\'epartement de Math\'ematique
+\end{Large}
+\end{minipage}
+\\[1cm]
+\includegraphics[scale=0.15]{figures/sceau-a-quadri.jpg}\\[1cm]
+
+\begin{minipage}{\textwidth}
+\begin{center}
+\textsc{\Large M\'emoire pr\'esent\'e en vue de l'obtention du dipl\^ome de
+Master en Statistique \`a finalit\'e approfondie}
+\end{center}
+\end{minipage}\\[1cm]
+
+% Title
+\rule{\textwidth}{1mm}
+\textbf{\huge A very interesting thesis on statistics\\[0.4cm] }
+\rule{\textwidth}{1mm} 
+\vspace*{10mm}
+
+\LARGE \textbf{Auteur :} Student\\[0.4cm]
+\LARGE \textbf{Promoteur :} Prof One\\[0.4cm]
+\LARGE \textbf{Directeur :} Prof Two\\
+
+\vfill
+
+% Bottom of the page
+\Large Ann\'ee acad\'emique \lastyear--\thisyear
+
+\end{center}
+\end{titlepage}
+
+% 2. MAIN MATTER (Start of the First Chapter)
+\mainmatter 
+
+\tableofcontents
+\newpage
+
+
+\include{chapters/01_introduction_to_wl/01_introduction_to_wl}
+
+\newpage
+\bibliography{bibliography/ref}
+
+\end{document}
